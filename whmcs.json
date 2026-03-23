@@ -1,0 +1,31 @@
+{
+  "schema": "1.0",
+  "type": "whmcs-addons",
+  "name": "rspanel",
+  "license": "proprietary",
+  "category": "vpscloud",
+  "description": {
+    "name": "ReliableSite Dedicated Server Reseller",
+    "tagline": "Reseller module to manage ReliableSite dedicated servers.",
+    "long": "Reseller module to manage ReliableSite dedicated servers.",
+    "features": [
+      "ReliableSite Dedicated Server Managemant"
+    ]
+  },
+  "logo": {
+    "filename": "logo.gif"
+  },
+  "support": {
+    "homepage": "https://support.reliablesite.net",
+    "docs_url": "https://support.reliablesite.net/kb/root.aspx"
+  },
+  "authors": [
+    {
+      "name": "ReliableSite.Net LLC",
+      "homepage": "https://reliablesite.net"
+    }
+  ],
+  "keywords": [
+    "seo"
+  ]
+}
