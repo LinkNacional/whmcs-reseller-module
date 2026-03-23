@@ -3313,164 +3313,258 @@ class Controller{
             }       
             
             ?>
-            <p>
+            <div class="mb-4">
                 <a href="<?php echo $modulelink ?>" class="btn btn-info">
                     <i class="fa fa-arrow-left"></i>
                     <?php echo $LANG['backToHome.Label']; ?>
                 </a>
-            </p>
+            </div>
+
             <div class="row">
-                <div class="col-lg-6">
-                    <h2>ReliableSite Import Product</h2>
-                </div> 
-                <div class="col-lg-6 text-right">
-                    <a class="btn btn-primary" href="<?php echo $modulelink ?>&action=viewlogs">Logs</a>
-                    <a class="btn btn-primary" href="<?php echo $modulelink ?>&action=syncmanually">Manual Sync</a>
-                </div>   
-            </div>    
+                <div class="col-md-6">
+                    <h2><i class="fa fa-download"></i> ReliableSite Import Product</h2>
+                </div>
+                <div class="col-md-6 text-right">
+                    <a class="btn btn-default" href="<?php echo $modulelink ?>&action=viewlogs">
+                        <i class="fa fa-file-text-o"></i> Logs
+                    </a>
+                    <a class="btn btn-success" href="<?php echo $modulelink ?>&action=syncmanually">
+                        <i class="fa fa-refresh"></i> Manual Sync
+                    </a>
+                </div>
+            </div>
 
             <form id="importProductSetting" method="POST" action="<?php echo $modulelink ?>&action=saveimportproductsetting">
-                <table class="form" width="100%" border="0" cellspacing="2" cellpadding="3">
-                    <tbody>
-                        <tr>
-                            <td class="fieldlabel" width="25%"><label>Product Group</label></td>
-                            <td class="fieldarea">
-                                <select class="form-control input-250" name="import_package_group">
-                                    <option value="">Please Select</option>
-                                    <?php
-                                    foreach($productGroups as $productGroup){
-                                        $selected = ($productGroup->id == $importPackageGroup) ? 'selected="selected"' : '';
-                                        ?>
-                                        <option value="<?php echo $productGroup->id; ?>" <?php echo $selected ?>><?php echo $productGroup->name; ?></option>
-                                        <?php
-                                    }
-                                    ?>
-                                        
-                                </select>
-                            </td>
-                        </tr>
-                        <tr>    
-                            <td class="fieldlabel"><label>Price adjustment(%)</label></td>
-                            <td class="fieldarea"><input type="text" class="form-control input-250" name="import_profit_margin" autocomplete="off" value="<?php echo $importProfitMargin; ?>"></td>
-                        </tr>
-                        <tr>    
-                            <td class="fieldlabel"><label>Currency</label></td>
-                            <td class="fieldarea">
-                                
-                                <?php
-                                foreach($currencies as $currency){
-                                    $checked = (in_array($currency['id'], $importCurrencyCode) ? 'checked="checked"' : '' );
-                                   
-                                    ?>
-                                    <label><input type="checkbox" value="<?php echo $currency['id']; ?>" name="import_currency_code[]"  <?php echo $checked ?>> <?php echo $currency['code']; ?></label>
-                                    
-                                    <?php
-                                }
-                                ?>            
-                                
-                            </td>
-                        </tr>
-                        <tr>
-                            <td class="fieldlabel"><label>Configurable options style</label></td>
-                            <td class="fieldarea">
-                                <label><input type="radio" value="dropdown" name="import_config_style" <?php echo ($importConfigStyle=='dropdown') ? 'checked' : '' ?>> Dropdown</label>
-                                <label><input type="radio" value="radio" name="import_config_style" <?php echo ($importConfigStyle=='radio') ? 'checked' : '' ?>> Radio</label>
 
-                            </td>
-                        </tr>
-                        <tr>    
-                            <td class="fieldlabel"><label>e-mail report from the cron job</label></td>
-                            <td class="fieldarea">
-                            <input type="checkbox" value="yes" name="import_enable_cron_email" <?php echo ($importEnableCronEmail=='yes') ? 'checked' : '' ?>>
-                            </td>
-                        </tr>
-                        <tr>
-                        <tr>
-                            <td class="fieldlabel"><label>Cron Hour</label></td>
-                            <td class="fieldarea">
-                                <strong>The hour of the day you wish for the product sync automated actions to be executed.</strong><br><br>
-                                    <?php
-                                    foreach($hours as $key => $hour){
-                                        if($key == 12){
-                                            echo "<br><br>";
-                                        }
-
-                                        $checked = (in_array($key, $importCronHour) ? 'checked="checked"' : '' );
-                                        ?>
-                                        <label class="m">
-                                        <input type="checkbox" value="<?php echo $key; ?>" name="import_cron_hour[]"  <?php echo $checked ?>> <?php echo $hour; ?>&nbsp;&nbsp;</label>
-                                        <?php
-                                    }
-                                    ?>
-                            </td>
-                        </tr>
-                        
-                        <tr>
-                            <td colspan="2">
-                                <label> Products excluded for sync (Import):</label>
-                                <div style="margin: 10px 0;">
-                                    <label style="cursor:pointer; margin-right: 15px;"><input type="checkbox" id="filterInStock"> Show In Stock Only</label>
-                                    <span id="stockSummary" style="font-size: 13px; color: #666;"></span>
+                <!-- Product Configuration Section -->
+                <div class="row mt-4">
+                    <div class="col-md-12">
+                        <div class="panel panel-default">
+                            <div class="panel-heading">
+                                <h4 class="panel-title"><i class="fa fa-cog"></i> Product Configuration</h4>
+                            </div>
+                            <div class="panel-body">
+                                <div class="row">
+                                    <div class="col-md-6">
+                                        <div class="form-group">
+                                            <label for="import_package_group">Product Group</label>
+                                            <select class="form-control" id="import_package_group" name="import_package_group">
+                                                <option value="">Please Select</option>
+                                                <?php foreach($productGroups as $productGroup): ?>
+                                                    <option value="<?php echo $productGroup->id; ?>" <?php echo ($productGroup->id == $importPackageGroup) ? 'selected' : ''; ?>>
+                                                        <?php echo $productGroup->name; ?>
+                                                    </option>
+                                                <?php endforeach; ?>
+                                            </select>
+                                        </div>
+                                    </div>
+                                    <div class="col-md-6">
+                                        <div class="form-group">
+                                            <label for="import_profit_margin">Price Adjustment (%)</label>
+                                            <input type="text" class="form-control" id="import_profit_margin" name="import_profit_margin" autocomplete="off" value="<?php echo $importProfitMargin; ?>" placeholder="e.g. 10">
+                                            <span class="help-block">Enter percentage markup on imported products</span>
+                                        </div>
+                                    </div>
                                 </div>
-                                <div style="overflow:scroll; height:300px;">
-                                    <table class="datatable" width="100%">
-                                        <thead style="position: sticky;top: 0;">
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Currency & Display Section -->
+                <div class="row">
+                    <div class="col-md-6">
+                        <div class="panel panel-default">
+                            <div class="panel-heading">
+                                <h4 class="panel-title"><i class="fa fa-usd"></i> Currency Settings</h4>
+                            </div>
+                            <div class="panel-body">
+                                <div class="form-group">
+                                    <label>Select Currencies</label>
+                                    <div class="checkbox-grid">
+                                        <?php foreach($currencies as $currency): ?>
+                                            <label class="checkbox-inline">
+                                                <input type="checkbox" value="<?php echo $currency['id']; ?>" name="import_currency_code[]" <?php echo (in_array($currency['id'], $importCurrencyCode)) ? 'checked' : ''; ?>>
+                                                <?php echo $currency['code']; ?>
+                                            </label>
+                                        <?php endforeach; ?>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-md-6">
+                        <div class="panel panel-default">
+                            <div class="panel-heading">
+                                <h4 class="panel-title"><i class="fa fa-list"></i> Display Options</h4>
+                            </div>
+                            <div class="panel-body">
+                                <div class="form-group">
+                                    <label>Configurable Options Style</label>
+                                    <div class="radio-group">
+                                        <label class="radio-inline">
+                                            <input type="radio" value="dropdown" name="import_config_style" <?php echo ($importConfigStyle=='dropdown') ? 'checked' : ''; ?>>
+                                            Dropdown
+                                        </label>
+                                        <label class="radio-inline">
+                                            <input type="radio" value="radio" name="import_config_style" <?php echo ($importConfigStyle=='radio') ? 'checked' : ''; ?>>
+                                            Radio
+                                        </label>
+                                    </div>
+                                </div>
+                                <div class="form-group mb-0">
+                                    <label>
+                                        <input type="checkbox" value="yes" name="import_enable_cron_email" <?php echo ($importEnableCronEmail=='yes') ? 'checked' : ''; ?>>
+                                        Enable Cron Email Report
+                                    </label>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Cron Settings Section -->
+                <div class="row">
+                    <div class="col-md-12">
+                        <div class="panel panel-default">
+                            <div class="panel-heading">
+                                <h4 class="panel-title"><i class="fa fa-clock-o"></i> Cron Schedule</h4>
+                            </div>
+                            <div class="panel-body">
+                                <p class="text-muted mb-3">Select the hours of the day for automated product sync to execute.</p>
+                                <div class="cron-grid">
+                                    <?php foreach($hours as $key => $hour): ?>
+                                        <label class="cron-checkbox">
+                                            <input type="checkbox" value="<?php echo $key; ?>" name="import_cron_hour[]" <?php echo (in_array($key, $importCronHour)) ? 'checked' : ''; ?>>
+                                            <span><?php echo $hour; ?></span>
+                                        </label>
+                                    <?php endforeach; ?>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Product Exclusions Section -->
+                <div class="row">
+                    <div class="col-md-12">
+                        <div class="panel panel-default">
+                            <div class="panel-heading">
+                                <h4 class="panel-title"><i class="fa fa-ban"></i> Product Exclusions</h4>
+                            </div>
+                            <div class="panel-body">
+                                <div class="table-toolbar mb-3">
+                                    <div class="row">
+                                        <div class="col-md-6">
+                                            <div class="input-group">
+                                                <span class="input-group-addon"><i class="fa fa-search"></i></span>
+                                                <input type="text" class="form-control" id="productSearch" placeholder="Search products...">
+                                            </div>
+                                        </div>
+                                        <div class="col-md-6 text-right">
+                                            <label class="checkbox-inline mr-3">
+                                                <input type="checkbox" id="filterInStock">
+                                                <span class="text-success">In Stock Only</span>
+                                            </label>
+                                            <span id="stockSummary" class="text-muted"></span>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="table-responsive">
+                                    <table class="table table-striped table-bordered" id="productTable">
+                                        <thead>
                                             <tr>
-                                                <th><input type="checkbox" id="chkAllProduct"></th>
-                                                <th>#</th>
+                                                <th class="text-center" style="width: 40px;">
+                                                    <input type="checkbox" id="chkAllProduct">
+                                                </th>
+                                                <th style="width: 50px;">#</th>
                                                 <th>Product Name</th>
-                                                <th>Stock</th>
+                                                <th class="text-center" style="width: 100px;">Stock</th>
                                             </tr>
                                         </thead>
                                         <tbody>
                                             <?php
                                             $no = 1;
-                                            foreach($apiProducts as $key => $apiProduct){
+                                            foreach($apiProducts as $key => $apiProduct):
+                                                $stockVal = (int)$apiProduct->Stock;
+                                                $stockClass = $stockVal > 0 ? 'text-success' : 'text-muted';
+                                                $stockBadge = $stockVal > 0 ? 'badge-success' : 'badge-default';
                                                 ?>
-                                                <tr>
-                                                    <td><input type="checkbox" class="chkProduct" name="import_excluded_products[]" value="<?php echo $apiProduct->Product_Id ?>" <?php echo (in_array($apiProduct->Product_Id, $excludedProducts)) ? 'checked' : '' ?>></td>
+                                                <tr data-stock="<?php echo $stockVal; ?>">
+                                                    <td class="text-center">
+                                                        <input type="checkbox" class="chkProduct" name="import_excluded_products[]" value="<?php echo $apiProduct->Product_Id; ?>" <?php echo (in_array($apiProduct->Product_Id, $excludedProducts)) ? 'checked' : ''; ?>>
+                                                    </td>
                                                     <td><?php echo $no; ?></td>
                                                     <td>
-                                                        <?php 
-                                                        if(isset($existingProducts[$apiProduct->Product_Id])){
-                                                            ?>
-                                                                <a target="_blank" href="configproducts.php?action=edit&id=<?php echo $existingProducts[$apiProduct->Product_Id] ?>"><?php  echo $apiProduct->Description; ?></a>
-                                                            <?php
-                                                        }
-                                                        else{
-                                                            echo $apiProduct->Description; 
-                                                        }
-                                                        ?>
+                                                        <?php if(isset($existingProducts[$apiProduct->Product_Id])): ?>
+                                                            <a target="_blank" href="configproducts.php?action=edit&id=<?php echo $existingProducts[$apiProduct->Product_Id]; ?>">
+                                                                <i class="fa fa-external-link text-muted mr-1"></i><?php echo $apiProduct->Description; ?>
+                                                            </a>
+                                                        <?php else: ?>
+                                                            <?php echo $apiProduct->Description; ?>
+                                                        <?php endif; ?>
                                                     </td>
-                                                    <td data-stock="<?php echo (int)$apiProduct->Stock; ?>">
-                                                        <?php
-                                                        $stockVal = (int)$apiProduct->Stock;
-                                                        if ($stockVal > 0) {
-                                                            echo '<span style="color:#27ae60;font-weight:bold;">' . $stockVal . '</span>';
-                                                        } else {
-                                                            echo '<span style="color:#aaa;">' . $stockVal . '</span>';
-                                                        }
-                                                        ?>
+                                                    <td class="text-center">
+                                                        <span class="badge <?php echo $stockBadge; ?>"><?php echo $stockVal; ?></span>
                                                     </td>
                                                 </tr>
                                                 <?php
                                                 $no++;
-                                            }
+                                            endforeach;
                                             ?>
                                         </tbody>
                                     </table>
-                                </div>    
-                            </td>
-                        </tr>
-                    </tbody>
-                </table>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
 
-                
-                
-                <div class="btn-container">
-                    <input type="submit" id="btnImportSetting" value="Save Settings" class="btn btn-primary">
+                <div class="row">
+                    <div class="col-md-12">
+                        <div class="text-right">
+                            <input type="submit" id="btnImportSetting" value="Save Settings" class="btn btn-primary btn-lg">
+                        </div>
+                    </div>
                 </div>
             </form>
+
+            <style>
+                .cron-grid {
+                    display: grid;
+                    grid-template-columns: repeat(4, 1fr);
+                    gap: 8px;
+                }
+                .cron-checkbox {
+                    display: flex;
+                    align-items: center;
+                    padding: 8px 12px;
+                    background: #f5f5f5;
+                    border-radius: 4px;
+                    cursor: pointer;
+                    margin: 0;
+                }
+                .cron-checkbox:hover {
+                    background: #e8e8e8;
+                }
+                .cron-checkbox input {
+                    margin-right: 8px;
+                }
+                .checkbox-grid {
+                    display: flex;
+                    flex-wrap: wrap;
+                    gap: 12px;
+                }
+                .checkbox-inline {
+                    margin-right: 15px;
+                }
+                .table-toolbar .input-group {
+                    max-width: 300px;
+                }
+                .panel-title .fa {
+                    margin-right: 8px;
+                }
+            </style>
             
             
             
@@ -3485,24 +3579,42 @@ class Controller{
                     jQuery(document).ready(function(){
 
                         // --- In Stock Filter ---
+                        // --- Product Search ---
+                        jQuery('#productSearch').on('keyup', function() {
+                            var searchText = jQuery(this).val().toLowerCase();
+                            jQuery('#productTable tbody tr').each(function() {
+                                var rowText = jQuery(this).text().toLowerCase();
+                                jQuery(this).toggle(rowText.indexOf(searchText) !== -1);
+                            });
+                            updateStockSummary();
+                        });
+
+                        // --- Stock Filter & Summary ---
                         function updateStockSummary() {
-                            var total = jQuery('table.datatable tbody tr').length;
-                            var inStock = jQuery('table.datatable tbody tr').filter(function() {
-                                return parseInt(jQuery(this).find('td[data-stock]').attr('data-stock')) > 0;
+                            var allRows = jQuery('#productTable tbody tr');
+                            var visibleRows = jQuery('#productTable tbody tr:visible');
+                            var total = allRows.length;
+                            var inStock = allRows.filter(function() {
+                                return parseInt(jQuery(this).data('stock')) > 0;
                             }).length;
-                            jQuery('#stockSummary').text(inStock + ' of ' + total + ' products in stock');
+                            var showingInStock = jQuery('#filterInStock').is(':checked');
+                            var text = showingInStock
+                                ? (inStock + ' of ' + total + ' products in stock (showing in-stock only)')
+                                : (inStock + ' of ' + total + ' products in stock');
+                            jQuery('#stockSummary').text(text);
                         }
 
                         function applyStockFilter() {
                             var filterOn = jQuery('#filterInStock').is(':checked');
-                            jQuery('table.datatable tbody tr').each(function() {
-                                var stock = parseInt(jQuery(this).find('td[data-stock]').attr('data-stock'));
-                                if (filterOn && !(stock > 0)) {
-                                    jQuery(this).hide();
-                                } else {
-                                    jQuery(this).show();
-                                }
+                            var searchText = jQuery('#productSearch').val().toLowerCase();
+                            jQuery('#productTable tbody tr').each(function() {
+                                var stock = parseInt(jQuery(this).data('stock'));
+                                var rowText = jQuery(this).text().toLowerCase();
+                                var matchesSearch = rowText.indexOf(searchText) !== -1;
+                                var matchesStock = !filterOn || stock > 0;
+                                jQuery(this).toggle(matchesSearch && matchesStock);
                             });
+                            updateStockSummary();
                         }
 
                         jQuery('#filterInStock').change(function() {
@@ -3512,9 +3624,16 @@ class Controller{
                         updateStockSummary();
 
                         // --- Check All (only visible rows) ---
-                        jQuery("input#chkAllProduct").change(function(){
-                            jQuery('table.datatable tbody tr:visible input.chkProduct').prop('checked', this.checked);
-                        })
+                        jQuery('#chkAllProduct').change(function() {
+                            jQuery('#productTable tbody tr:visible .chkProduct').prop('checked', this.checked);
+                        });
+
+                        // --- Re-check all when filter changes ---
+                        jQuery('#filterInStock, #productSearch').change(function() {
+                            var anyUnchecked = jQuery('#productTable tbody tr:visible .chkProduct:not(:checked)').length > 0;
+                            jQuery('#chkAllProduct').prop('checked', !anyUnchecked);
+                            jQuery('#chkAllProduct').prop('indeterminate', anyUnchecked && jQuery('#productTable tbody tr:visible .chkProduct:checked').length > 0);
+                        });
                         jQuery("form#importProductSetting").submit(function(e){
                             e.preventDefault();
 
