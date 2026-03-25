@@ -644,11 +644,6 @@ class Inventory_Sync_Product{
             $parts[] = '<strong>Storage:</strong> ' . implode(', ', $disks);
         }
 
-        $network = $product['network'] ?? [];
-        if (!empty($network['speed'])) {
-            $parts[] = '<strong>Network:</strong> ' . htmlspecialchars($network['speed']);
-        }
-
         if (empty($parts)) {
             return $product['description'] ?? '';
         }
