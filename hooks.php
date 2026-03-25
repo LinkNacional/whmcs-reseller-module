@@ -4,10 +4,10 @@ use WHMCS\Database\Capsule;
 require_once __DIR__ . '/lib/helper.php';
 add_hook('ClientAreaProductDetailsOutput', 1, function($service) {
     if (!is_null($service)) {
-        
+
         $hostingId = $service['service']->id;
         $serviceStatus = $service['service']->domainstatus;
-        
+
         if(strtolower($serviceStatus) == 'active'){
             $order = Capsule::table("mod_reliablesite_orders")
                         ->select('id','rsServerId')
@@ -37,15 +37,15 @@ add_hook('ClientAreaProductDetailsOutput', 1, function($service) {
 });
 
 add_hook('AdminClientServicesTabFields', 1, function($vars) {
-   
+
    global $CONFIG;
-   
+
     $hostingId = $vars['id'];
-    
+
     $service = \WHMCS\Service\Service::find($hostingId);
-    
+
     if($service->getProvisioningModuleName() == 'autorelease'){
-    
+
         $rsServerId = Capsule::table('mod_reliablesite_orders')
                 ->where('hostingId', '=', $hostingId)
                 ->value('rsServerId');
@@ -58,7 +58,7 @@ add_hook('AdminClientServicesTabFields', 1, function($vars) {
             $manageUrl = 'addonmodules.php?module=rspanel&action=servers';
             $html .= '<a class="ml-3 btn btn-primary" href="'.$manageUrl.'">Assign Server</a>';
         }
-        
+
         return [
             'ReliableSite Server' => $html
         ];
@@ -74,7 +74,7 @@ add_hook('AfterCronJob', 1, function($vars) {
     $importCronHour = explode(',', $importCronHour);
 
     if(in_array($currentHour, $importCronHour)){
-        
+
         $importCronRunLastTime = rsGetSettings('import_cron_run_last_time');
 
         if($importCronRunLastTime == ''){
@@ -90,4 +90,3 @@ add_hook('AfterCronJob', 1, function($vars) {
         }
     }
 });
-

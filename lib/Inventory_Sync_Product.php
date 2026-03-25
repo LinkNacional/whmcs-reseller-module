@@ -4,7 +4,7 @@ use WHMCS\Database\Capsule;
 class Inventory_Sync_Product{
 
     private $sync_log_text = "";
-    
+
     private $dbQueriesCount = 0;
 
     /** @var array|null Cached products data from API (persists across syncs within same process) */
@@ -39,9 +39,9 @@ class Inventory_Sync_Product{
         }
         catch (Exception $e){
             logActivity("ReliableSite: Error in {$e->getMessage()} ");
-        }  
+        }
     }
-    
+
     public function sync($manual = false) {
 
         try {
@@ -52,26 +52,25 @@ class Inventory_Sync_Product{
             ini_set('display_errors', 1);
             ini_set("memory_limit", "192M");
             if ($manual) {
-                
+
                 $adminId = isset($_SESSION['adminid']) ? $_SESSION['adminid'] : 0;
                 $adminUser = Capsule::table('tbladmins')->select('username')->where('id', $adminId)->first();
                 $this->dbQueriesCount++;
-                
+
                 $adminUsername = '';
-                
+
                 if($adminUser){
                     $adminUsername = $adminUser->username;
                 }
                 $this->addLog('Manual sync started by ' .$adminUsername . '.');
-            } 
+            }
             else {
                 $this->addLog('Cron sync started.');
             }
 
-
             $import_package_group = rsGetSettings('import_package_group');
             $import_profit_margin = rsGetSettings('import_profit_margin');
-            
+
             $import_currency_ids = rsGetSettings('import_currency_code');
 
             $import_currency_ids = explode(',', $import_currency_ids);
@@ -94,11 +93,11 @@ class Inventory_Sync_Product{
             //get selected currency base rate
             $currencyIdsWithBaseRates = [];
 
-            
+
 
             if(!empty($usdRate)){
                 foreach($import_currency_ids as $currency_id){
-                    
+
                     $hasSetBaseRate = false;
 
                     foreach($currenciesResponse['currencies']['currency'] as $currency){
@@ -112,7 +111,7 @@ class Inventory_Sync_Product{
 
                     if($hasSetBaseRate == false){
                         $this->addLog("Config error. It looks like your selected currency is not setup properly.");
-                       
+
                         $hasError = true;
                         break;
                     }
@@ -123,7 +122,7 @@ class Inventory_Sync_Product{
                 $this->addLog("Config error. Please configure USD currency.");
                 $hasError = true;
             }
-            
+
             if(empty($import_currency_ids)){
                 $this->addLog("Config error. Please choose correct currency in module settings and press \"Save\" button");
                 $hasError = true;
@@ -144,11 +143,11 @@ class Inventory_Sync_Product{
                 $hasError = true;
             }
 
-           
+
 
             if($hasError == false ){
 
-                
+
 
                 $this->clearDB();
 
@@ -186,10 +185,9 @@ class Inventory_Sync_Product{
 
                 $createdCount = $updatedCount = 0;
 
-
                 $syncProductData = Capsule::table('mod_reliablesite_sync')
                             ->get();
-                $this->dbQueriesCount++;            
+                $this->dbQueriesCount++;
 
                 $existingProducts = [];
                 foreach($syncProductData as $data){
@@ -197,14 +195,14 @@ class Inventory_Sync_Product{
                     $existingProducts[$data->inventory_id]['configoptions_group_id'] = $data->configoptions_group_id;
                 }
 
-                
+
 
                 foreach ($products as $product) {
                     set_time_limit(0);
                     $productId = $product['product_id'];
 
                     if (!in_array($productId, $import_excluded_products)) {
-                       
+
                         if(isset($existingProducts[$productId])) {
                             $whmcsProductId = $existingProducts[$productId]['whmcsProductId'];
                             $configoptions_group_id = $existingProducts[$productId]['configoptions_group_id'];
@@ -212,7 +210,7 @@ class Inventory_Sync_Product{
                             $this->updateProduct($whmcsProductId, $product, $currencyIdsWithBaseRates, $import_profit_margin);
                             $this->addLog('Updated product #' . $whmcsProductId);
                             $updatedCount++;
-                        } 
+                        }
                         else {
                             $whmcsProductId = $this->createProduct($product, $import_package_group, $currencyIdsWithBaseRates, $import_profit_margin);
                             $this->addLog('Created new product #' . $whmcsProductId . ' (' . $product['description'] . ')');
@@ -221,7 +219,7 @@ class Inventory_Sync_Product{
                             $configoptions_group_data = Capsule::table('mod_reliablesite_sync')->where('product_id', $whmcsProductId)->first('configoptions_group_id');
                             $configoptions_group_id = $configoptions_group_data->configoptions_group_id;
                             $this->dbQueriesCount++;
-                          
+
                         }
 
                         $profile = Inventory_API::getProductProfile($product);
@@ -229,9 +227,9 @@ class Inventory_Sync_Product{
 
                         $this->addLog('');
                     }
-                    
+
                 }
-           
+
             }
 
             $time_end = microtime(true);
@@ -247,12 +245,12 @@ class Inventory_Sync_Product{
 
             return $logText;
 
-        } 
+        }
         catch (\Exception $e) {
-            $this->addLog('Error occurred. Please contact Reliablesite with following information. Code: ' . $e->getCode() . 
-                    '. File: ' . $e->getFile() . 
-                    '. Line: ' . $e->getLine() . 
-                    '. Descrition: ' . $e->getMessage() . 
+            $this->addLog('Error occurred. Please contact Reliablesite with following information. Code: ' . $e->getCode() .
+                    '. File: ' . $e->getFile() .
+                    '. Line: ' . $e->getLine() .
+                    '. Descrition: ' . $e->getMessage() .
                     '. Trace: ' . PHP_EOL . $e->getTraceAsString());
             $logText = $this->saveLog();
             return $logText;
@@ -267,18 +265,18 @@ class Inventory_Sync_Product{
         $applicableGroupIds = array_intersect($profileGroupIds, array_map('intval', array_keys($optionsData)));
 
         $existingAddonGroups = [];
-        
-        $addonsGroupData = Capsule::table('mod_reliablesite_sync_addongroups')              
+
+        $addonsGroupData = Capsule::table('mod_reliablesite_sync_addongroups')
                 ->where('whmcs_product_id', $whmcsProductId)
-                ->get();                
-        $this->dbQueriesCount++;        
+                ->get();
+        $this->dbQueriesCount++;
 
         foreach($addonsGroupData as $data){
             $existingAddonGroups[$data->addon_group_id] = $data->configoption_id;
         }
 
         // Load all existing addon sub-option mappings for this product once
-        $addonData = Capsule::table('mod_reliablesite_sync_addons')              
+        $addonData = Capsule::table('mod_reliablesite_sync_addons')
             ->where('whmcs_product_id', $whmcsProductId)
             ->get();
         $this->dbQueriesCount++;
@@ -287,13 +285,13 @@ class Inventory_Sync_Product{
         foreach($addonData as $data){
             $existingAddons[$data->inventory_addon_id] = $data->configoptionsub_id;
         }
-        
+
         foreach ($applicableGroupIds as $groupId) {
             $group = $optionsData[(string)$groupId];
-            
+
             if(!isset($existingAddonGroups[$groupId])){
                 $configOptionId = $this->createConfigOption($group, $groupId, $whmcsProductId, $configoptions_group_id, $config_style);
-            } 
+            }
             else{
                 $configOptionId = $existingAddonGroups[$groupId];
                 $this->updateConfigOption($configOptionId, $group, $config_style);
@@ -309,12 +307,12 @@ class Inventory_Sync_Product{
 
                 if (!isset($existingAddons[$addonId])) {
                     $this->createCOsub($addon, $configOptionId, $whmcsProductId, $currencyIdsWithBaseRates, $import_profit_margin);
-                } 
+                }
                 else {
                     $configOptionSubId = $existingAddons[$addonId];
                     $this->updateConfigOptionSub($configOptionSubId, $addon, $currencyIdsWithBaseRates, $import_profit_margin);
                 }
-                
+
             }
         }
 
@@ -394,7 +392,7 @@ class Inventory_Sync_Product{
 
         $pricing = $addon['pricing'] ?? [];
         $setupFees = $addon['setup_fees'] ?? [];
-        
+
         foreach($currencyIdsWithBaseRates as $currencyId => $baseExchangeRate){
             $tblData = $this->buildAddonPricingData($pricing, $setupFees, $import_profit_margin, $baseExchangeRate);
 
@@ -404,7 +402,7 @@ class Inventory_Sync_Product{
                     ->where('relid', $id)
                     ->where('currency', $currencyId)
                     ->update($tblData);
-               
+
                 $this->dbQueriesCount++;
             }
             else{
@@ -413,7 +411,7 @@ class Inventory_Sync_Product{
                 $tblData['relid'] = $id;
 
                 Capsule::table('tblpricing')->insert($tblData);
-                    
+
                 $this->dbQueriesCount++;
             }
 
@@ -477,7 +475,7 @@ class Inventory_Sync_Product{
     }
 
     protected function createProduct($product, $import_package_group, $currencyIdsWithBaseRates, $import_profit_margin) {
-        
+
         $product_id = Capsule::table('tblproducts')->insertGetId(array(
             'type' => 'server',
             'gid' => $import_package_group,
@@ -500,12 +498,11 @@ class Inventory_Sync_Product{
             $tblData['type'] = 'product';
             $tblData['currency'] = $currencyId;
             $tblData['relid'] = $product_id;
-            
+
             Capsule::table('tblpricing')->insert($tblData);
-            
+
             $this->dbQueriesCount++;
         }
-
 
         $configOptionGroupId = Capsule::table('tblproductconfiggroups')->insertGetId(array(
             'name' => 'Reliablesite Sync Options (product #' . $product_id . ')',
@@ -522,18 +519,18 @@ class Inventory_Sync_Product{
             'last_sync' => time()
         ));
         $this->dbQueriesCount++;
-        
+
         return $product_id;
     }
 
     protected function updateProduct($product_id, $product, $currencyIdsWithBaseRates, $import_profit_margin) {
-        
+
         Capsule::table('tblproducts')->where('id', $product_id)->update(array(
             'qty' => $product['stock'] ?? 0,
         ));
         $this->dbQueriesCount++;
 
-        
+
         $existingPricing = Capsule::table('tblpricing')
         ->where('type', 'product')
         ->where('relid', $product_id)
@@ -551,7 +548,7 @@ class Inventory_Sync_Product{
                     ->where('relid', $product_id)
                     ->where('currency', $currencyId)
                     ->update($tblData);
-               
+
                 $this->dbQueriesCount++;
             }
             else{
@@ -560,11 +557,11 @@ class Inventory_Sync_Product{
                 $tblData['relid'] = $product_id;
 
                 Capsule::table('tblpricing')->insert($tblData);
-                    
+
                 $this->dbQueriesCount++;
             }
 
-            
+
         }
     }
 
@@ -659,17 +656,17 @@ class Inventory_Sync_Product{
         return '<ul><li>' . implode('</li><li>', $parts) . '</li></ul>';
     }
 
-    
+
     /**
      * Use this function to set up product pricing with the desired margin
      */
     private function setupPrice($price, $margin, $baseExchangeRate){
-        
+
         // Pass through disabled pricing
         if ($price < 0) {
             return number_format($price, 2, '.', '');
         }
-        
+
         if($price > 0){
             $price = $price * $baseExchangeRate; /*convert from USD to selected currency */
             $price = ($price + (($price*$margin)/100));
@@ -692,7 +689,7 @@ class Inventory_Sync_Product{
         $this->dbQueriesCount++;
 
         $logText = $this->sync_log_text;
-        
+
         $this->sync_log_text = '';
 
         return $logText;
@@ -707,7 +704,7 @@ class Inventory_Sync_Product{
             ]
             );
 
-            
+
         }
     }
 

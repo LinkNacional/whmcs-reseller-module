@@ -3,18 +3,10 @@
 namespace WHMCS\Module\Addon\rspanel\Client;
 
 /**
- * Sample Client Area Dispatch Handler
+ * Client Area Dispatch Handler
  */
 class ClientDispatcher{
 
-    /**
-     * Dispatch request.
-     *
-     * @param string $action
-     * @param array $parameters
-     *
-     * @return array
-     */
     public function dispatch($action, $parameters)
     {
         if (!$action) {

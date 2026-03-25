@@ -1,36 +1,12 @@
 <?php
 /**
- * WHMCS SDK Sample Addon Module
+ * ReliableSite Dedicated Server Reseller Module for WHMCS
  *
- * An addon module allows you to add additional functionality to WHMCS. It
- * can provide both client and admin facing user interfaces, as well as
- * utilise hook functionality within WHMCS.
- *
- * This sample file demonstrates how an addon module for WHMCS should be
- * structured and exercises all supported functionality.
- *
- * Addon Modules are stored in the /modules/addons/ directory. The module
- * name you choose must be unique, and should be all lowercase, containing
- * only letters & numbers, always starting with a letter.
- *
- * Within the module itself, all functions must be prefixed with the module
- * filename, followed by an underscore, and then the function name. For this
- * example file, the filename is "addonmodule" and therefore all functions
- * begin "addonmodule_".
- *
- * For more information, please refer to the online documentation.
- *
- * @see https://developers.whmcs.com/addon-modules/
- *
- * @copyright Copyright (c) WHMCS Limited 2017
- * @license http://www.whmcs.com/license/ WHMCS Eula
+ * @copyright ReliableSite.Net LLC
  */
 
 /**
- * Require any libraries needed for the module to function.
- * require_once __DIR__ . '/path/to/library/loader.php';
- *
- * Also, perform any initialization required by the service's library.
+ * Load required libraries.
  */
 require_once __DIR__ . '/lib/helper.php';
 use WHMCS\Database\Capsule;
@@ -42,17 +18,7 @@ if (!defined("WHMCS")) {
 }
 
 /**
- * Define addon module configuration parameters.
- *
- * Includes a number of required system fields including name, description,
- * author, language and version.
- *
- * Also allows you to define any configuration parameters that should be
- * presented to the user when activating and configuring the module. These
- * values are then made available in all module function calls.
- *
- * Examples of each and their possible configuration parameters are provided in
- * the fields parameter below.
+ * Module configuration.
  *
  * @return array
  */
@@ -74,7 +40,7 @@ function rspanel_config()
             ],
             'apiToken' => [
                 'FriendlyName' => 'API Token',
-                'Type' => 'textarea',               
+                'Type' => 'textarea',
                 'Default' => '',
                 'ReadOnly' => true,
                 'Description' => "This field will be pre-filled automatically by the module.",
@@ -92,17 +58,7 @@ function rspanel_config()
 }
 
 /**
- * Activate.
- *
- * Called upon activation of the module for the first time.
- * Use this function to perform any database and schema modifications
- * required by your module.
- *
- * This function is optional.
- *
- * @see https://developers.whmcs.com/advanced/db-interaction/
- *
- * @return array Optional success/failure message
+ * Module activation — creates required database tables.
  */
 function rspanel_activate()
 {
@@ -123,7 +79,7 @@ function rspanel_activate()
                 }
             );
         }
-        
+
         if (!Capsule::schema()->hasTable('mod_reliablesite_customers')){
             Capsule::schema()->create(
                 'mod_reliablesite_customers',
@@ -190,7 +146,7 @@ function rspanel_activate()
             'status' => 'success',
             'description' => 'Module is activate successfully.',
         ];
-    } 
+    }
     catch (\Exception $e) {
         return [
             // Supported values here include: success, error or info
@@ -201,17 +157,7 @@ function rspanel_activate()
 }
 
 /**
- * Deactivate.
- *
- * Called upon deactivation of the module.
- * Use this function to undo any database and schema modifications
- * performed by your module.
- *
- * This function is optional.
- *
- * @see https://developers.whmcs.com/advanced/db-interaction/
- *
- * @return array Optional success/failure message
+ * Module deactivation.
  */
 function rspanel_deactivate()
 {
@@ -232,33 +178,15 @@ function rspanel_deactivate()
 }
 
 /**
- * Upgrade.
- *
- * Called the first time the module is accessed following an update.
- * Use this function to perform any required database and schema modifications.
- *
- * This function is optional.
- *
- * @see https://laravel.com/docs/5.2/migrations
- *
- * @return void
+ * Module upgrade handler.
  */
 function rspanel_upgrade($vars)
 {
-    
+
 }
 
 /**
- * Admin Area Output.
- *
- * Called when the addon module is accessed via the admin area.
- * Should return HTML output for display to the admin user.
- *
- * This function is optional.
- *
- * @see AddonModule\Admin\Controller::index()
- *
- * @return string
+ * Admin area request dispatcher.
  */
 function rspanel_output($vars)
 {
@@ -266,9 +194,9 @@ function rspanel_output($vars)
 
     $action = isset($_REQUEST['action']) ? $_REQUEST['action'] : '';
     $rsid = isset($_REQUEST['rsid']) ? $_REQUEST['rsid'] : '';
-    
+
     $vars['rsid'] = $rsid;
-    
+
     if($action == 'addcustomer'){
         rspanel_add_customer();
     }
@@ -345,27 +273,27 @@ function rspanel_add_customer(){
     $username = isset($_POST['username']) ? $_POST['username'] : '';
     $email = isset($_POST['email']) ? $_POST['email'] : '';
     $password = isset($_POST['password']) ? $_POST['password'] : '';
-    
+
     if(!$username){
-       $errors[] = "Please enter username"; 
+       $errors[] = "Please enter username";
     }
     else if(strlen($username) < 5){
-        $errors[] = "Username should minimum 5 charaters"; 
+        $errors[] = "Username should minimum 5 charaters";
     }
-    
+
     if(!$email){
-       $errors[] = "Please enter email"; 
+       $errors[] = "Please enter email";
     }
-    
+
     if(!$password){
         $errors[] = "Please enter password";
     }
     else if(strlen($password) < 5){
-        $errors[] = "Password should minimum 5 charaters"; 
+        $errors[] = "Password should minimum 5 charaters";
     }
-    
+
     if(empty($errors)){
-        
+
         $rsAPIObj = rs_getAPIObj();
         $addCustomerResp = $rsAPIObj->addCustomer($username, $email, $password);
 
@@ -375,9 +303,9 @@ function rspanel_add_customer(){
         else{
             $errors = $addCustomerResp['errors'];
         }
-        
+
     }
-    
+
     header('Content-Type: application/json');
     echo json_encode(array('success' => $success, 'errors' => $errors));
     exit();
@@ -386,11 +314,11 @@ function rspanel_add_customer(){
 function rspanel_update_customer(){
     $success = 0;
     $errors = [];
-    
+
     $username = isset($_POST['username']) ? $_POST['username'] : '';
     $email = isset($_POST['email']) ? $_POST['email'] : '';
     $password = isset($_POST['password']) ? $_POST['password'] : '';
-        
+
     $rsAPIObj = rs_getAPIObj();
     $updateCustomerResp = $rsAPIObj->updateCustomer($username, $email, $password);
 
@@ -400,7 +328,7 @@ function rspanel_update_customer(){
     else{
         $errors = $updateCustomerResp['errors'];
     }
-    
+
     header('Content-Type: application/json');
     echo json_encode(array('success' => $success, 'errors' => $errors));
     exit();
@@ -411,14 +339,13 @@ function rspanel_delete_customer(){
     $errors = [];
     $rsUserId = isset($_POST['rsUserId']) ? $_POST['rsUserId'] : '';
     $rsUsername = isset($_POST['rsUsername']) ? $_POST['rsUsername'] : '';
-        
+
     $rsAPIObj = rs_getAPIObj();
     $deleteCustomerResp = $rsAPIObj->deleteCustomer($rsUsername);
 
-
     if($deleteCustomerResp['success'] == true){
         $success = true;
-        
+
         //delete if assigned
         Capsule::table('mod_reliablesite_customers')
         ->where('rsUserId', $rsUserId)
@@ -427,9 +354,9 @@ function rspanel_delete_customer(){
     else{
         $errors = $deleteCustomerResp['errors'];
     }
-        
-    
-    
+
+
+
     header('Content-Type: application/json');
     echo json_encode(array('success' => $success, 'errors' => $errors));
     exit();
@@ -438,11 +365,11 @@ function rspanel_delete_customer(){
 function rspanel_assign_customer(){
     $success = 0;
     $errors = [];
-    
+
     $rsUserName = isset($_POST['rsUserName']) ? $_POST['rsUserName'] : '';
     $rsUserId = isset($_POST['rsUserId']) ? $_POST['rsUserId'] : '';
     $clientId = isset($_POST['clientId']) ? $_POST['clientId'] : '';
-    
+
     if(empty($rsUserId)){
         $errors[] = "User Id is required";
     }
@@ -450,17 +377,17 @@ function rspanel_assign_customer(){
     if(empty($rsUserName)){
         $errors[] = "User name is required";
     }
-    
+
     if(empty($clientId)){
         $errors[] = "Please select customer";
     }
-    
+
     if(empty($errors)){
         //check if already assigned
         $customer = Capsule::table("mod_reliablesite_customers")
             ->select('id')
             ->where('rsUserId', $rsUserId)
-            ->orWhere('clientId', $clientId)   
+            ->orWhere('clientId', $clientId)
             ->first();
 
         if($customer){
@@ -469,8 +396,8 @@ function rspanel_assign_customer(){
         else{
            //insert
             try{
-                
-                Capsule::connection()->table('mod_reliablesite_customers')->insert(array(               
+
+                Capsule::connection()->table('mod_reliablesite_customers')->insert(array(
                         'clientId' => $clientId,
                         'rsUserId' => $rsUserId,
                         'rsUserName' => $rsUserName,
@@ -484,9 +411,9 @@ function rspanel_assign_customer(){
                $errors[] = $e->getMessage();
             }
         }
-        
+
     }
-    
+
     header('Content-Type: application/json');
     echo json_encode(array('success' => $success, 'errors' => $errors));
     exit();
@@ -496,18 +423,18 @@ function rspanel_unassign_customer(){
     try{
         $success = 0;
         $errors = [];
-        $rsUserId = isset($_POST['rsUserId']) ? $_POST['rsUserId'] : '';    
+        $rsUserId = isset($_POST['rsUserId']) ? $_POST['rsUserId'] : '';
         if(!empty($rsUserId)){
-            
-            
+
+
             $success = true;
 
             //delete if assigned
             Capsule::table('mod_reliablesite_customers')
             ->where('rsUserId', $rsUserId)
             ->delete();
-                
-           
+
+
         }
         else{
             $errors[] = "Invalid user id";
@@ -528,10 +455,10 @@ function rspanel_assign_server(){
         $errors = [];
         $hostingId = isset($_POST['hostingId']) ? $_POST['hostingId'] : 0;
         $serverId = isset($_POST['serverId']) ? $_POST['serverId'] : '';
-       
+
 
         if(!$hostingId){
-           $errors[] = "Please select order"; 
+           $errors[] = "Please select order";
         }
 
         if(!$serverId){
@@ -544,7 +471,7 @@ function rspanel_assign_server(){
 
             if($hosting && $hosting->product->module == 'autorelease'){
 
-             
+
 
                 $clientId = $hosting->client->id;
 
@@ -565,18 +492,18 @@ function rspanel_assign_server(){
                         $errors[] = "Server is already assigned for this service";
                     }
                     else{
-                        
+
                         $rsAPIObj = rs_getAPIObj();
                         //get server details
                         $serverDetailsResp = $rsAPIObj->getServerDetails($serverId);
-                        
-                       
+
+
                         if($serverDetailsResp['success'] == true){
 
                             /*get reseller details to get username. if user is not assigned to the user then it is assigned to reseller user */
                             $getProfileResp = $rsAPIObj->GetProfile();
 
-                            
+
                             if( $getProfileResp['success']== true){
                                 $resellerUsername = $getProfileResp['data']['userName'];
                                 /*assign to customer if server is not assigned to customer*/
@@ -606,10 +533,10 @@ function rspanel_assign_server(){
 
                                     $serverName = $serverDetailsResp['data']['server']['serverLabel'];
                                     //insert
-                                    Capsule::connection()->table('mod_reliablesite_orders')->insert(array(              
+                                    Capsule::connection()->table('mod_reliablesite_orders')->insert(array(
                                         'hostingId' => $hostingId,
                                         'addonId' => 0,
-                                        'rsServerId' => $serverId,                                    
+                                        'rsServerId' => $serverId,
                                         'rsServerName' => $serverName,
                                         'rsUserId' => $client->rsUserId,
                                         'rsUserName' => $client->rsUserName,
@@ -622,7 +549,7 @@ function rspanel_assign_server(){
                             else{
                                 $errors = $getProfileResp['errors'];
                             }
-                            
+
                         }
                         else{
                             $errors = $serverDetailsResp['errors'];
@@ -651,7 +578,7 @@ function rspanel_unassign_server($vars){
     try{
         $success = 0;
         $errors = [];
-        $rsServerId = isset($vars['rsid']) ? $vars['rsid'] : 0;    
+        $rsServerId = isset($vars['rsid']) ? $vars['rsid'] : 0;
         if(!empty($rsServerId)){
             //unassign call
             $rsAPIObj = rs_getAPIObj();
@@ -659,14 +586,14 @@ function rspanel_unassign_server($vars){
 
             if($unassignServerResp['success'] == true){
 
-                
+
                 $success = true;
 
                 //delete if unassigned
                 Capsule::table('mod_reliablesite_orders')
                 ->where('rsServerId', $rsServerId)
                 ->delete();
-                
+
             }
             else{
                 $errors = $unassignServerResp['errors'];
@@ -693,28 +620,28 @@ function  rspanel_add_nullroute(){
         $removeTime = isset($_POST['removeTime']) ? $_POST['removeTime'] : '';
         $removeTimeType = isset($_POST['removeTimeType']) ? $_POST['removeTimeType'] : '';
         $resellerLock = isset($_POST['resellerLock']) ? $_POST['resellerLock'] : '';
-        
+
         if(empty($ipAddress)){
             $errors[] = 'The NullRouteIP field is required';
         }
-        
+
         if(empty($removeTime) || !is_numeric($removeTime) || $removeTime < 0 ){
             $errors[] = 'Please add valid time';
         }
-        
+
         if(empty($removeTimeType)){
             $errors[] = 'Please select time type';
         }
-        
+
         if(empty($resellerLock)){
             $errors[] = 'Please select customer remove?';
         }
-        
+
         if(empty($errors)){
             $str = "+ {$removeTime} {$removeTimeType}";
-            
+
             $scheduledRemove = date("c", strtotime($str)); /* C - ISO 8601 date Ex.2004-02-12T15:19:21+00:00*/
-            
+
             $rsAPIObj = rs_getAPIObj();
             $addNullRouteResp = $rsAPIObj->AddNullRoute($ipAddress, $scheduledRemove, $resellerLock);
 
@@ -740,10 +667,10 @@ function  rspanel_remove_nullroute(){
         $success = 0;
         $errors = [];
         $ip = isset($_POST['ip']) ? $_POST['ip'] : '';
-        
+
         $rsAPIObj = rs_getAPIObj();
         $removeNullRouteResp = $rsAPIObj->RemoveNullRoute($ip);
-        
+
         if($removeNullRouteResp['success'] == true){
             $success = true;
         }
@@ -761,36 +688,20 @@ function  rspanel_remove_nullroute(){
 }
 
 /**
- * Admin Area Sidebar Output.
- *
- * Used to render output in the admin area sidebar.
- * This function is optional.
- *
- * @param array $vars
- *
- * @return string
+ * Admin area sidebar.
  */
 function rspanel_sidebar($vars)
 {
     // Get common module parameters
     $modulelink = $vars['modulelink'];
     $version = $vars['version'];
-    
+
     $sidebar = '<a href="'.$modulelink.'">ReliableSite Server ('.$version.')</a>';
     return $sidebar;
 }
 
 /**
- * Client Area Output.
- *
- * Called when the addon module is accessed via the client area.
- * Should return an array of output parameters.
- *
- * This function is optional.
- *
- * @see AddonModule\Client\Controller::index()
- *
- * @return array
+ * Client area request dispatcher.
  */
 function rspanel_clientarea($vars)
 {
@@ -822,27 +733,27 @@ function rspanel_clientarea($vars)
     }
 
     $serviceId = (isset($_REQUEST['sid']) ? $_REQUEST['sid'] : 0);
-    
+
     $hasAccess = rspanel_hasUserAccess($serviceId);
-    
+
     if(!$hasAccess){
        $action = 'noaccess';
     }
     else{
         $order = Capsule::table("mod_reliablesite_orders AS a")
             ->select('a.rsServerId')
-            ->leftJoin('tblhosting AS b', 'a.hostingId','=', 'b.id')    
+            ->leftJoin('tblhosting AS b', 'a.hostingId','=', 'b.id')
             ->where('a.hostingId', $serviceId)
             ->first();
-        
+
         if($order){
-           $vars['sid'] = $serviceId; 
+           $vars['sid'] = $serviceId;
            $vars['rsid'] = $order->rsServerId;
         }
     }
-    
-    
-    
+
+
+
     if($action == 'installos'){
         rspanel_installos($vars);
     }
@@ -876,7 +787,7 @@ function rspanel_clientarea($vars)
     else if($action == 'setreversedns'){
         rspanel_setreversedns($vars);
     }
-    
+
 
     $dispatcher = new ClientDispatcher();
     return $dispatcher->dispatch($action, $vars);
@@ -885,7 +796,7 @@ function rspanel_clientarea($vars)
 function rspanel_hasUserAccess($serviceId){
     $hasAccess = false;
     $currentClientId = 0;
-    
+
     /*This class available after 8.0*/
     if(class_exists('\WHMCS\Authentication\CurrentUser')){
         $currentUser = new \WHMCS\Authentication\CurrentUser;
@@ -893,24 +804,24 @@ function rspanel_hasUserAccess($serviceId){
         $currentClientId = $client->id;
     }
     else{
-        $currentClientId = isset($_SESSION['uid']) ? $_SESSION['uid'] : 0;  
+        $currentClientId = isset($_SESSION['uid']) ? $_SESSION['uid'] : 0;
     }
 
-    
-    
+
+
     if($currentClientId && !empty($serviceId)){
         $order = Capsule::table("mod_reliablesite_orders AS a")
             ->select('a.id', 'b.userid')
-            ->leftJoin('tblhosting AS b', 'a.hostingId','=', 'b.id')    
-            ->where('a.hostingId', $serviceId) 
+            ->leftJoin('tblhosting AS b', 'a.hostingId','=', 'b.id')
+            ->where('a.hostingId', $serviceId)
             ->first();
-        
+
         if($order){
             if($order->userid == $currentClientId){
-                $hasAccess = true; 
+                $hasAccess = true;
             }
             else{
-                logActivity("ReliableSite: User# {$currentClientId} have not access of serviceId# {$serviceId}");    
+                logActivity("ReliableSite: User# {$currentClientId} have not access of serviceId# {$serviceId}");
             }
         }
         else{
@@ -925,9 +836,9 @@ function rspanel_hasUserAccess($serviceId){
         if(empty($serviceId)){
             logActivity("ReliableSite: Unable to detect serviceId for userId# {$currentClientId}");
         }
-        
+
     }
-    
+
     return $hasAccess;
 }
 
@@ -935,32 +846,32 @@ function rspanel_installos($vars){
     try{
         $success = 0;
         $errors = [];
-       
-        
+
+
         $rsServerId = isset($vars['rsid']) ? $vars['rsid'] : 0;
         $serverIP = isset($_POST['serverIP']) ? $_POST['serverIP'] : '';
         $licenseKey = isset($_POST['licenseKey']) ? $_POST['licenseKey'] : '';
         $operatingSystemId = isset($_POST['operatingSystemId']) ? $_POST['operatingSystemId'] : '';
         $partitioningSchemeId = isset($_POST['partitioningSchemeId']) ? $_POST['partitioningSchemeId'] : '';
-        
+
         if(empty($rsServerId)){
             $errors[] = "Server Id is required";
         }
-        
+
         if(empty($serverIP)){
             $errors[] = "Server IP is required";
         }
-        
+
         if(empty($operatingSystemId)){
             $errors[] = "Operating System is required";
         }
-        
+
         if(empty($partitioningSchemeId)){
             $errors[] = "Partitioning Scheme is required";
         }
-        
+
         if(empty($errors)){
-    
+
             //unassign call
             $rsAPIObj = rs_getAPIObj();
             $OSInstallResp = $rsAPIObj->OSInstallStart($rsServerId, $serverIP, $operatingSystemId, $partitioningSchemeId, $licenseKey);
@@ -972,7 +883,7 @@ function rspanel_installos($vars){
                 $errors = $OSInstallResp['errors'];
             }
         }
-        
+
         header('Content-Type: application/json');
         echo json_encode(array('success' => $success, 'errors' => $errors));
         exit();
@@ -987,9 +898,9 @@ function rspanel_cancelinstallos($vars){
         $success = 0;
         $errors = [];
         $rsServerId = isset($vars['rsid']) ? $vars['rsid'] : 0;
-        
+
         if(!empty($rsServerId)){
-           
+
             //unassign call
             $rsAPIObj = rs_getAPIObj();
             $OSInstallCancelResp = $rsAPIObj->OSInstallCancel($rsServerId->rsServerId);
@@ -1000,14 +911,14 @@ function rspanel_cancelinstallos($vars){
             else{
                 $errors = $OSInstallCancelResp['errors'];
             }
-           
+
 
         }
         else{
             $errors[] = "Invalid Server Id";
         }
-        
-        
+
+
         header('Content-Type: application/json');
         echo json_encode(array('success' => $success, 'errors' => $errors));
         exit();
@@ -1017,25 +928,24 @@ function rspanel_cancelinstallos($vars){
     }
 }
 
-
 function rspanel_getpartitioningschemes($vars){
     try{
         $success = 0;
         $errors = [];
         $partitionSchemes = [];
-        
+
         $operatingSystemId = isset($_POST['operatingSystemId']) ? $_POST['operatingSystemId'] : '';
-        
-        
+
+
         if(empty($operatingSystemId)){
             $errors[] = "Operating System is required";
         }
-        
+
         if(empty($errors)){
-                
+
             $rsAPIObj = rs_getAPIObj();
             $partitioningSchemeResp = $rsAPIObj->GetPartitioningSchemes($operatingSystemId);
-            
+
             if($partitioningSchemeResp['success'] == true){
                 $success = true;
                 $partitionSchemes = $partitioningSchemeResp['data'];
@@ -1044,7 +954,7 @@ function rspanel_getpartitioningschemes($vars){
                 $errors = $partitioningSchemeResp['errors'];
             }
         }
-        
+
         header('Content-Type: application/json');
         echo json_encode(array('success' => $success, 'partitionSchemes' => $partitionSchemes, 'errors' => $errors));
         exit();
@@ -1058,11 +968,11 @@ function rspanel_dopoweron($vars){
     try{
         $success = 0;
         $errors = [];
-        
+
         $rsServerId = isset($vars['rsid']) ? $vars['rsid'] : 0;
 
         if(!empty($rsServerId)){
-    
+
             $rsAPIObj = rs_getAPIObj();
             $powerOnResp = $rsAPIObj->ServerPoweOn($rsServerId);
 
@@ -1072,14 +982,14 @@ function rspanel_dopoweron($vars){
             else{
                 $errors = $powerOnResp['errors'];
             }
-            
+
 
         }
         else{
             $errors[] = "Invalid Server Id";
         }
-        
-        
+
+
         header('Content-Type: application/json');
         echo json_encode(array('success' => $success, 'errors' => $errors));
         exit();
@@ -1093,7 +1003,7 @@ function rspanel_dopoweroff($vars){
     try{
         $success = 0;
         $errors = [];
-        
+
         $rsServerId = isset($vars['rsid']) ? $vars['rsid'] : 0;
 
         if(!empty($rsServerId)){
@@ -1110,8 +1020,8 @@ function rspanel_dopoweroff($vars){
         else{
             $errors[] = "Invalid Server Id";
         }
-        
-        
+
+
         header('Content-Type: application/json');
         echo json_encode(array('success' => $success, 'errors' => $errors));
         exit();
@@ -1129,7 +1039,7 @@ function rspanel_enablekvm($vars){
         $remoteIP = isset($_POST['remoteIP']) ? $_POST['remoteIP'] : '';
 
         if(!empty($rsServerId)){
-    
+
             $rsAPIObj = rs_getAPIObj();
             $enableKVMResp = $rsAPIObj->ServerEnableKVM($rsServerId, $remoteIP);
 
@@ -1143,8 +1053,8 @@ function rspanel_enablekvm($vars){
         else{
             $errors[] = "Invalid Server Id";
         }
-        
-        
+
+
         header('Content-Type: application/json');
         echo json_encode(array('success' => $success, 'errors' => $errors));
         exit();
@@ -1158,28 +1068,28 @@ function rspanel_disablekvm($vars){
     try{
         $success = 0;
         $errors = [];
-        
+
         $rsServerId = isset($vars['rsid']) ? $vars['rsid'] : 0;
 
         if(!empty($rsServerId)){
-                
+
             $rsAPIObj = rs_getAPIObj();
             $disableKVMResp = $rsAPIObj->ServerDisableKVM($rsServerId);
-            
+
             if($disableKVMResp['success'] == true){
                 $success = true;
             }
             else{
                 $errors = $disableKVMResp['errors'];
             }
-           
+
 
         }
         else{
             $errors[] = "Invalid Server Id";
         }
-        
-        
+
+
         header('Content-Type: application/json');
         echo json_encode(array('success' => $success, 'errors' => $errors));
         exit();
@@ -1204,7 +1114,7 @@ function rspanel_setmacaddress($vars){
             ->first();
 
         if(!empty($rsServerId)){
-            
+
             $isCustomMacEnable = 'false';
             if($macAddrType == 'custom'){
                 $isCustomMacEnable = 'true';
@@ -1219,14 +1129,14 @@ function rspanel_setmacaddress($vars){
             else{
                 $errors = $setMacAddressResp['errors'];
             }
-            
+
 
         }
         else{
             $errors[] = "Invalid Server Id";
         }
-        
-        
+
+
         header('Content-Type: application/json');
         echo json_encode(array('success' => $success, 'errors' => $errors));
         exit();
@@ -1237,30 +1147,30 @@ function rspanel_setmacaddress($vars){
 }
 
 function rspanel_updatebackupstorage($vars){
-    
+
     try{
         $success = 0;
         $errors = [];
-        
+
         $rsServerId = isset($vars['rsid']) ? $vars['rsid'] : 0;
-        
+
         $ftpPasswords = isset($_POST['ftpPassword']) ? $_POST['ftpPassword'] : '';
         $enable = isset($_POST['enable']) ? $_POST['enable'] : '';
         $ftpAccountIds = isset($_POST['ftpAccountId']) ? $_POST['ftpAccountId'] : '';
-        
+
         if(!empty($rsServerId)){
 
-            
-                
+
+
                 if(is_array($ftpAccountIds)){
-                    
+
                     foreach($ftpAccountIds as $index => $ftpAccountId){
-                        
+
                         $isEnable = $enable[$index];
                         $ftpPassword = $ftpPasswords[$index];
-                        
+
                         if(!empty($ftpPassword)){
-                        
+
                             $rsAPIObj = rs_getAPIObj();
                             $setFTPAccountResp = $rsAPIObj->SetFTPAccount($ftpAccountId, $isEnable, $ftpPassword);
 
@@ -1283,13 +1193,13 @@ function rspanel_updatebackupstorage($vars){
                 else{
                     $errors[] = "Missing Data";
                 }
-          
+
         }
         else{
             $errors[] = "Invalid Server Id";
         }
-        
-        
+
+
         header('Content-Type: application/json');
         echo json_encode(array('success' => $success, 'errors' => $errors));
         exit();
@@ -1307,7 +1217,7 @@ function rspanel_getreversedns($vars){
         $rsServerId = isset($vars['rsid']) ? $vars['rsid'] : 0;
         $ipAddressId = isset($_POST['ipAddressId']) ? $_POST['ipAddressId'] : '';
         $ipAddress = isset($_POST['ipAddress']) ? $_POST['ipAddress'] : '';
-        
+
 
         $order = Capsule::table("mod_reliablesite_orders")
             ->select('id','rsServerId')
@@ -1316,7 +1226,7 @@ function rspanel_getreversedns($vars){
 
         if(!empty($rsServerId)){
 
-            
+
             $rsAPIObj = rs_getAPIObj();
 
             $getServerResp = $rsAPIObj->getServerDetails($rsServerId);
@@ -1358,8 +1268,8 @@ function rspanel_getreversedns($vars){
         else{
             $errors[] = "Invalid Server Id";
         }
-        
-        
+
+
         header('Content-Type: application/json');
         echo json_encode(array('success' => $success, 'errors' => $errors, 'dnsRecord' => $dnsRecord));
         exit();
@@ -1377,17 +1287,17 @@ function rspanel_setreversedns($vars){
         $ipAddressId = isset($_POST['ipAddressId']) ? $_POST['ipAddressId'] : '';
         $ipAddress = isset($_POST['ipAddress']) ? $_POST['ipAddress'] : '';
         $rDNSRecord = isset($_POST['rDNSRecord']) ? $_POST['rDNSRecord'] : '';
-       
+
 
         if(!empty($rsServerId)){
 
-          
+
                 $rsAPIObj = rs_getAPIObj();
-                
+
                 $getServerResp = $rsAPIObj->getServerDetails($rsServerId);
-                
+
                 if($getServerResp['success'] == true){
-                    
+
                     $ipAddressList = $getServerResp['data']['ipAddressList'];
 
                     //check has access of this ipaddress
@@ -1402,7 +1312,7 @@ function rspanel_setreversedns($vars){
                     if($hasIPAccess === true){
                         //Set rDNS Record
                         $dnsRecordResp = $rsAPIObj->setReverseDNSRecord($ipAddressId, $ipAddress, $rDNSRecord);
-                        
+
                         if($dnsRecordResp['success'] == true){
                             $success = 1;
                         }
@@ -1417,14 +1327,14 @@ function rspanel_setreversedns($vars){
                 else{
                     $errors = $getServerResp['errors'];
                 }
-            
+
 
         }
         else{
             $errors[] = "Invalid Server Id";
         }
-        
-        
+
+
         header('Content-Type: application/json');
         echo json_encode(array('success' => $success, 'errors' => $errors));
         exit();
@@ -1446,8 +1356,6 @@ function rspanel_saveimportproductsetting($vars){
         $importEnableCronEmail = isset($_POST['import_enable_cron_email']) ? $_POST['import_enable_cron_email'] : 'no';
         $importExcludedProducts = isset($_POST['import_excluded_products']) ? $_POST['import_excluded_products'] : [];
         $importCronHour = isset($_POST['import_cron_hour']) ? $_POST['import_cron_hour'] : '';
-
-
 
         if(empty($importPackageGroup)){
             $errors[] = "Please Select Product Group";
@@ -1480,8 +1388,8 @@ function rspanel_saveimportproductsetting($vars){
             rsSaveSettings('import_currency_code', $importCurrencyCode);
             rsSaveSettings('import_config_style', $importConfigStyle);
             rsSaveSettings('import_enable_cron_email', $importEnableCronEmail);
-            rsSaveSettings('import_cron_hour', $importCronHour); 
-            rsSaveSettings('import_excluded_products', $importExcludedProducts); 
+            rsSaveSettings('import_cron_hour', $importCronHour);
+            rsSaveSettings('import_excluded_products', $importExcludedProducts);
 
             $success = 1;
         }
@@ -1493,7 +1401,5 @@ function rspanel_saveimportproductsetting($vars){
     catch (Exception $e){
         logActivity("ReliableSite: Error in Save Import setting {$e->getMessage()}");
     }
-    
+
 }
-
-

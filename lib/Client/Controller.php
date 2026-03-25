@@ -3,41 +3,31 @@
 namespace WHMCS\Module\Addon\rspanel\Client;
 use WHMCS\Database\Capsule;
 /**
- * Sample Client Area Controller
+ * Client Area Controller
  */
 class Controller{
 
-    /**
-     * Index action.
-     *
-     * @param array $vars Module configuration parameters
-     *
-     * @return array
-     */
     public function index($vars)
     {
-      
+
         // Get common module parameters
         $modulelink = $vars['modulelink']; // eg. addonmodules.php?module=addonmodule
-       
+
         $error = '';
         $serviceId = $vars['sid'];
         $serverDetail = [];
         $ipAddressList = [];
-        
+
          $order = Capsule::table("mod_reliablesite_orders")
             ->select('rsServerId')
             ->where('hostingId', $serviceId)
             ->first();
-         
+
         if($order){
-        
+
             //get server details
             $apiObj = rs_getAPIObj();
             $getServerResp = $apiObj->getServerDetails($order->rsServerId);
-
-
-
 
             if($getServerResp['success'] == true){
                 $serverDetail = $getServerResp['data']['server'];
@@ -50,7 +40,7 @@ class Controller{
         else{
             $error = "No Server Assigned";
         }
-        
+
         return array(
             'pagetitle' => 'Manage Server',
             'breadcrumb' => array(
@@ -69,18 +59,11 @@ class Controller{
         );
     }
 
-    /**
-     * Manage OS action.
-     *
-     * @param array $vars Module configuration parameters
-     *
-     * @return array
-     */
     public function manageos($vars)
     {
         // Get common module parameters
         $modulelink = $vars['modulelink'];
-       
+
         $error = '';
         $serviceId = $vars['sid'];
         $isInstalling = false;
@@ -88,17 +71,17 @@ class Controller{
         $serverDetail = [];
         $ipAddressList = [];
         $compitableOS = [];
-        
+
         $order = Capsule::table("mod_reliablesite_orders")
             ->select('rsServerId')
             ->where('hostingId', $serviceId)
             ->first();
-         
+
         $apiObj = rs_getAPIObj();
-        
+
         //get server details
         $getServerResp = $apiObj->getServerDetails($order->rsServerId);
-        
+
         if($getServerResp['success'] == true){
             $serverDetail = $getServerResp['data']['server'];
             $ipAddressList = $getServerResp['data']['ipAddressList'];
@@ -106,34 +89,34 @@ class Controller{
         else{
             $error = $getServerResp['errors'][0];
         }
-        
+
         //get CDR Range
         $ipAddressData = [];
         foreach($ipAddressList as $ipData){
-            
+
             $ipAddress = $ipData['ipDescription'];
             $gateway = $ipData['ipGateway'];
-           
+
             $ips = CidrToIpRange($ipAddress, $gateway);
-            
-            
+
+
             $ipAddressData[$ipAddress] = [
                 'gateway' => $gateway,
                 'subnet' => $ipData['ipSubnet'],
                 'ips' => $ips
-                
+
             ];
-            
+
         }
-        
+
         //check installation status
         $installStatusResp = $apiObj->GetOSInstallStatus($order->rsServerId);
-        
+
         if($installStatusResp['success'] == true){
             $isInstalling = true;
             $installationStatus = $installStatusResp['data'];
         }
-        
+
         if(!$isInstalling){
             //get OS list
             $getOSResp = $apiObj->GetCompatibleOS($order->rsServerId);
@@ -145,8 +128,8 @@ class Controller{
                 $error = $getOSResp['errors'][0];
             }
         }
-        
-        
+
+
         return array(
             'pagetitle' => 'Install/Re-Install Operating System',
             'breadcrumb' => array(
@@ -169,23 +152,16 @@ class Controller{
             ),
         );
     }
-    
-    /**
-     * Manage KVM action.
-     *
-     * @param array $vars Module configuration parameters
-     *
-     * @return array
-     */
+
     public function managekvm($vars)
     {
-        
+
         // Get common module parameters
         $modulelink = $vars['modulelink'];
-       
+
         $error = '';
         $serviceId = $vars['sid'];
-        
+
         $kvmDetails = [];
         $IPMISessions = [];
         $yourIP = (!empty($_SERVER['REMOTE_ADDR']) ? $_SERVER['REMOTE_ADDR'] : $_SERVER['REMOTE_HOST']);
@@ -193,30 +169,30 @@ class Controller{
             ->select('rsServerId', 'rsServerName')
             ->where('hostingId', $serviceId)
             ->first();
-         
+
         $apiObj = rs_getAPIObj();
-        
+
         //get KVM Details
         $getKVMResp = $apiObj->getKVMDetails($order->rsServerId);
 
         if($getKVMResp['success'] == true){
             $kvmDetails = $getKVMResp['data'];
-            
+
             //get IPMI Sessions
             $getIPMISessionResp = $apiObj->GetIPMISessions($order->rsServerId);
-           
+
             if($getIPMISessionResp['success'] == true){
                 $IPMISessions = $getIPMISessionResp['data'];
             }
             else{
                $error = $getIPMISessionResp['errors'][0];
             }
-            
+
         }
         else{
             $error = $getKVMResp['errors'][0];
         }
-        
+
         return array(
             'pagetitle' => 'Manage KVM',
             'breadcrumb' => array(
@@ -235,9 +211,9 @@ class Controller{
                 'kvmDetails' => $kvmDetails,
                 'IPMISessions' => $IPMISessions
             ),
-        );        
+        );
     }
-    
+
     /**
      * Manage KVM action.
      *
@@ -249,57 +225,57 @@ class Controller{
     {
         // Get common module parameters
         $modulelink = $vars['modulelink'];
-        
+
         $period = (isset($_GET['period']) ? $_GET['period'] : 'hour');
         $timezone = (isset($_GET['tz']) ? $_GET['tz'] : '46');
-        
+
         $timezones = rsgetTimeZoneList();
-        
+
         $timezoneOffset = 'UTC';
         if(isset($timezones[$timezone])){
             $timezoneOffset = $timezones[$timezone]['utc'];
         }
-        
+
         $periods = ['hour' => 'Last Hour', 'day' => 'Last Day', 'month' => 'Last Month', 'year' => 'Last Year'];
         $periodDateFormats = [
            'hour' => 'H:i:s', 'day' => 'H:i:s', 'month' => 'Y-m-d', 'year' => 'Y-m-d'
         ];
-       
+
         $error = '';
         $serviceId = $vars['sid'];
-        
+
         $chartTitle = '';
         $chartData = [];
-        
-        
+
+
         $order = Capsule::table("mod_reliablesite_orders")
             ->select('rsServerId', 'rsServerName')
             ->where('hostingId', $serviceId)
             ->first();
-         
+
         $apiObj = rs_getAPIObj();
-        
+
         //get Bandwith Graph
         $getBandwidthResp = $apiObj->GetBandwidthGraph($order->rsServerId, $period, $timezoneOffset);
-        
+
         /*echo "<pre>";
         print_r($getBandwidthResp);
         die();*/
-        
+
         if($getBandwidthResp['success'] == true){
-            
+
             $chartTitle = $getBandwidthResp['data']['switchLabel'].' - '.$getBandwidthResp['data']['switchPortLabel'];
             $inSpeedTitle = "In SPeed ({$getBandwidthResp['data']['bandwidthSummary']['inSpeed']} MB)";
             $outSpeedTitle = "Out SPeed ({$getBandwidthResp['data']['bandwidthSummary']['outSpeed']} MB) ";
             $inTrafficTitle = "In Traffic ({$getBandwidthResp['data']['bandwidthSummary']['inTraffic']} MB)";
             $outTrafficTitle = "Out Traffic ({$getBandwidthResp['data']['bandwidthSummary']['outTraffic']} MB)";
-            
+
             $chartData[] = ['Period', $inSpeedTitle, $outSpeedTitle, $inTrafficTitle, $outTrafficTitle];
-            
+
             $bandWidthLogs = $getBandwidthResp['data']['bandwidthLogs'];
-            
+
             foreach ($bandWidthLogs as $timeStr => $bandWidthLog){
-                
+
                 if(count($bandWidthLog) == 4){
                     if(isset($periodDateFormats[$period])){
                         $timeStr = date($periodDateFormats[$period], strtotime($timeStr));
@@ -307,12 +283,12 @@ class Controller{
                     $chartData[] = [$timeStr, $bandWidthLog[0], $bandWidthLog[1], $bandWidthLog[2], $bandWidthLog[3]];
                 }
             }
-            
+
         }
         else{
             $error = $getBandwidthResp['errors'][0];
         }
-        
+
         return array(
             'pagetitle' => 'Bandwidth Stats',
             'breadcrumb' => array(
@@ -337,7 +313,7 @@ class Controller{
             ),
         );
     }
-    
+
     /**
      * Backup Storage action.
      *
@@ -347,33 +323,33 @@ class Controller{
      */
     public function backupstorage($vars)
     {
-        
+
         // Get common module parameters
         $modulelink = $vars['modulelink'];
-       
+
         $error = '';
         $serviceId = $vars['sid'];
-        
+
         $backupStorageDetails = [];
-        
+
         $order = Capsule::table("mod_reliablesite_orders")
             ->select('rsServerId', 'rsServerName')
             ->where('hostingId', $serviceId)
             ->first();
-         
+
         $apiObj = rs_getAPIObj();
-        
+
         //get KVM Details
         $getBackupStorageResp = $apiObj->GetCustomerBackupStorage($order->rsServerId);
-        
+
         if($getBackupStorageResp['success'] == true){
             if(!empty($getBackupStorageResp['data']) && isset($getBackupStorageResp['data'][0]['backupSpaceId'])){
                 $backupSpaceId = $getBackupStorageResp['data'][0]['backupSpaceId'];
-                
+
                 /*Get backup storage details*/
                 $getBackupStorageDetailsResp = $apiObj->GetBackupStorageDetails($backupSpaceId);
                 if($getBackupStorageDetailsResp['success'] == true){
-                    
+
                     $backupStorageDetails = $getBackupStorageDetailsResp['data'];
 
                 }
@@ -384,12 +360,12 @@ class Controller{
             else{
                 $error = "No Backup storage found";
             }
-            
+
         }
         else{
             $error = $getBackupStorageResp['errors'][0];
         }
-        
+
         return array(
             'pagetitle' => 'Manage Backup Storage',
             'breadcrumb' => array(
@@ -408,7 +384,7 @@ class Controller{
             ),
         );
     }
-    
+
     /**
      * Manage OS action.
      *
@@ -420,28 +396,28 @@ class Controller{
     {
         // Get common module parameters
         $modulelink = $vars['modulelink'];
-       
+
         $error = '';
         $serviceId = $vars['sid'];
         $ipAddressId = (isset($_GET['ipid']) ? $_GET['ipid'] : '');
         $serverDetail = [];
         $rDNSIPs = [];
-        
-        
+
+
         $order = Capsule::table("mod_reliablesite_orders")
             ->select('rsServerId')
             ->where('hostingId', $serviceId)
             ->first();
-         
+
         $apiObj = rs_getAPIObj();
-        
+
         //get server details
         $getServerResp = $apiObj->getServerDetails($order->rsServerId);
-        
+
         if($getServerResp['success'] == true){
             $serverDetail = $getServerResp['data']['server'];
             $ipAddressList = $getServerResp['data']['ipAddressList'];
-            
+
             //check has access of this ipaddress
             $hasIPAccess = false;
             foreach($ipAddressList as $ipData){
@@ -450,7 +426,7 @@ class Controller{
                     break;
                 }
             }
-            
+
             if($hasIPAccess === true){
                 //get rDNS IP List
                 $getReverseDNSIPResp = $apiObj->getReverseDNSIPs($ipAddressId);
@@ -468,7 +444,7 @@ class Controller{
         else{
             $error = $getServerResp['errors'][0];
         }
-        
+
         return array(
             'pagetitle' => 'Reverse DNS',
             'breadcrumb' => array(
@@ -488,7 +464,7 @@ class Controller{
             ),
         );
     }
-    
+
     public function noaccess($vars)
     {
         return array(

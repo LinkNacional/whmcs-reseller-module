@@ -3,18 +3,10 @@
 namespace WHMCS\Module\Addon\rspanel\Admin;
 
 /**
- * Sample Admin Area Dispatch Handler
+ * Admin Area Dispatch Handler
  */
 class AdminDispatcher{
 
-    /**
-     * Dispatch request.
-     *
-     * @param string $action
-     * @param array $parameters
-     *
-     * @return string
-     */
     public function dispatch($action, $parameters)
     {
         if (!$action) {

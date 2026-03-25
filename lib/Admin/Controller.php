@@ -4,23 +4,16 @@ namespace WHMCS\Module\Addon\rspanel\Admin;
 
 use WHMCS\Database\Capsule;
 /**
- * Sample Admin Area Controller
+ * Admin Area Controller
  */
 class Controller{
 
-    /**
-     * Index action.
-     *
-     * @param array $vars Module configuration parameters
-     *
-     * @return string
-     */
     public function index($vars)
     {
         // Get common module parameters
-        $modulelink = $vars['modulelink']; 
-        $version = $vars['version']; 
-        $LANG = $vars['_lang']; 
+        $modulelink = $vars['modulelink'];
+        $version = $vars['version'];
+        $LANG = $vars['_lang'];
 
         return <<<EOF
 
@@ -34,16 +27,14 @@ class Controller{
                     <a class="btn btn-info" href="{$modulelink}&action=ddoshistory">DDoS History</a>
                     <a class="btn btn-info" href="{$modulelink}&action=products">Manage Products</a>
                 </div>
-            </div>        
-
-
+            </div>
 
         EOF;
     }
- 
+
     public function customers($vars)
-    {   
-        
+    {
+
         try{
             // Get common module parameters
             $modulelink = $vars['modulelink'];
@@ -51,27 +42,27 @@ class Controller{
             $errors = [];
             $customersData = [];
             $customerIds = [];
-            
+
             $page = isset($_REQUEST['page']) ? $_REQUEST['page'] : 1;
             $search = isset($_REQUEST['search']) ? trim($_REQUEST['search']) : '';
             $filterField = isset($_REQUEST['filterField']) ? $_REQUEST['filterField'] : '';
-            
+
             $pageLink = $modulelink.'&action=customers';
             if(!empty($search) && !empty($filterField)){
                 $pageLink .= '&filterField='.$filterField.'&search='.$search;
             }
-            
-            
+
+
             $prevPage = $page - 1 ;
             if($page == 1){
                 $prevPage = 1;
             }
             $nextPage = $page + 1 ;
-            
+
             /*get all customer*/
             $apiObj = rs_getAPIObj();
             $getCustomerResp = $apiObj->getCustomers($page, $search, $filterField);
-            
+
             if($getCustomerResp['success'] != true){
                 $errors = $getCustomerResp['errors'];
             }
@@ -92,7 +83,7 @@ class Controller{
                 $whmcsCustomers = Capsule::table("mod_reliablesite_customers")
                         ->select('rsUserId','tblclients.id', 'tblclients.firstname', 'tblclients.lastname', 'tblclients.email')
                         ->join('tblclients', 'tblclients.id','=', 'mod_reliablesite_customers.clientId')
-                        ->whereIn('rsUserId', $customerIds) 
+                        ->whereIn('rsUserId', $customerIds)
                         ->get();
 
                 foreach($whmcsCustomers as $whmcsCustomer){
@@ -101,10 +92,10 @@ class Controller{
                         $customersData[$rsUserId]['clientId'] = $whmcsCustomer->id;
                         $customersData[$rsUserId]['clientName'] = $whmcsCustomer->firstname.' '.$whmcsCustomer->lastname;
                     }
-                }        
-               
+                }
+
             }
-            
+
             ?>
             <p>
                 <a href="<?php echo $modulelink ?>" class="btn btn-info">
@@ -148,7 +139,6 @@ class Controller{
 
                         btn.val('Adding...');
 
-
                         var url = jQuery(this).attr('action');
                         var data = jQuery(this).serialize();
 
@@ -160,16 +150,14 @@ class Controller{
                             if(result.success == 1){
 
                                 swal({
-                                        title: "Success", 
-                                        text: "Customer added successfully!", 
+                                        title: "Success",
+                                        text: "Customer added successfully!",
                                         type: "success"
                                     },
-                                    function(){ 
+                                    function(){
                                         location.reload();
                                     }
                                 );
-
-
 
                             }
                             else{
@@ -187,7 +175,7 @@ class Controller{
                     });
                 });
             </script>
-            
+
             <h2>ReliableSite Customers</h2>
 
             <form method="POST" action="<?php echo $pageLink; ?>">
@@ -202,23 +190,23 @@ class Controller{
                                     <option value="EmailAddress" <?php if($filterField=='EmailAddress'){ echo "selected"; } ?>>Email Address</option>
                                 </select>
                                 <input type="text" class="form-control input-250 input-inline" name="search" autocomplete="off" value="<?php echo $search ?>">
-                                
+
                                 <input type="submit" value="Search" class="btn btn-primary">
                             </td>
                         </tr>
                     </tbody>
                 </table>
             </form>
-            
-            
-            
+
+
+
             <?php
-            
-            
+
+
             if(empty($errors)){
                 ?>
-                
-                
+
+
                 <table class="datatable" width="100%">
                     <thead>
                         <tr>
@@ -240,9 +228,9 @@ class Controller{
                                         <td class="text-center"><?php echo $customerData['rsUserName']; ?></td>
                                         <td class="text-center"><?php echo $customerData['rsEmailAddress']; ?></td>
                                         <td class="text-center">
-                                            <?php 
+                                            <?php
                                                 if(!empty($customerData['clientId'])){
-                                                    echo '<a href="clientssummary.php?userid='.$customerData['clientId'].'">'.$customerData['clientName'].' (#'.$customerData['clientId'].')</a>'; 
+                                                    echo '<a href="clientssummary.php?userid='.$customerData['clientId'].'">'.$customerData['clientName'].' (#'.$customerData['clientId'].')</a>';
                                                 }
                                                 ?>
                                         </td>
@@ -259,12 +247,12 @@ class Controller{
                                 ?>
                                     <tr>
                                         <td class="text-center" colspan="5">No Data Found</td>
-                                    </tr>    
-                                <?php    
+                                    </tr>
+                                <?php
                             }
                         ?>
 
-                    </tbody>    
+                    </tbody>
                 </table>
                 <ul class="pager">
                     <li class="previous"><a href="<?php echo $pageLink; ?>&page=<?php echo $prevPage; ?>">« Previous Page</a></li>
@@ -314,16 +302,14 @@ class Controller{
                                 if(result.success == 1){
 
                                     swal({
-                                            title: "Success", 
-                                            text: "User deleted successfully!", 
+                                            title: "Success",
+                                            text: "User deleted successfully!",
                                             type: "success"
                                         },
-                                        function(){ 
+                                        function(){
                                             location.reload();
                                         }
                                     );
-
-
 
                                 }
                                 else{
@@ -346,7 +332,7 @@ class Controller{
                         jQuery("button#btnDeleteUser").attr('data-rsuserid', rsUserId);
                         jQuery("button#btnDeleteUser").attr('data-rsusername', rsUsername);
                         jQuery('#deleteUserConfirmModal').modal('show');
-                    }    
+                    }
                 </script>
                 <?php
             }
@@ -355,13 +341,13 @@ class Controller{
                 <div class="alert alert-danger"><?php echo $errors[0]; ?></div>
                 <?php
             }
-            
+
         }
         catch (Exception $e){
             logActivity("ReliableSite: Error in {$e->getMessage()} ");
         }
     }
-    
+
     public function managecustomer($vars){
         try{
             global $CONFIG;
@@ -370,25 +356,25 @@ class Controller{
             $modulelink = $vars['modulelink'];
             $LANG = $vars['_lang'];
             $errors = [];
-            
+
             $page = 1;
-            
+
             $rsUserId = isset($_REQUEST['rsuid']) ? $_REQUEST['rsuid'] : '';
             $filterField = 'UserId';
-            
+
             /*get all customer*/
             $apiObj = rs_getAPIObj();
             $getCustomerResp = $apiObj->getCustomers($page, $rsUserId, $filterField);
-            
+
             if($getCustomerResp['success'] != true){
                 $errors = $getCustomerResp['errors'];
             }
             else if(isset($getCustomerResp['data'][0])){
                $customer = $getCustomerResp['data'][0];
-               
+
                /*get current customer is linked or not*/
                $isAssigned = false;
-              
+
                $assignedUser = Capsule::table("mod_reliablesite_customers")
                         ->select('rsUserId', 'tblclients.firstname', 'tblclients.lastname', 'tblclients.email')
                         ->join('tblclients', 'tblclients.id','=', 'mod_reliablesite_customers.clientId')
@@ -409,14 +395,14 @@ class Controller{
                         })
                         ->orderBy('tblclients.firstname')
                         ->get();
-                }       
-               
+                }
+
             }
             else{
                 $errors[] = "Customer not found";
             }
-            
-            
+
+
             ?>
             <p>
                 <a href="<?php echo $modulelink ?>" class="btn btn-info">
@@ -471,7 +457,6 @@ class Controller{
 
                             btn.val('Updating...');
 
-
                             var url = jQuery(this).attr('action');
                             var data = jQuery(this).serialize();
 
@@ -482,8 +467,8 @@ class Controller{
                             }).done(function (result) {
                                 if(result.success == 1){
                                     swal({
-                                            title: "Success", 
-                                            text: "Customer updated successfully!", 
+                                            title: "Success",
+                                            text: "Customer updated successfully!",
                                             type: "success"
                                         }
                                     );
@@ -540,12 +525,12 @@ class Controller{
                                                 jQuery('select[name="clientId"]').select2();
                                             })
                                         </script>
-                                        <?php    
+                                        <?php
                                         }
                                         ?>
                                 </td>
                             </tr>
-                           
+
                         </tbody>
                     </table>
                     <div class="btn-container">
@@ -559,7 +544,7 @@ class Controller{
                         <input type="submit" id="btnAssignCustomer" value="Assign Customer" class="btn btn-primary">
                         <?php
                     }
-                    ?>  
+                    ?>
                     </div>
                 </form>
                 <!-- Confirm Box -->
@@ -594,7 +579,6 @@ class Controller{
 
                             btn.val('Updating...');
 
-
                             var url = jQuery("form#assignCustomer").attr('action');
                             var data = jQuery("form#assignCustomer").serialize();
 
@@ -605,14 +589,14 @@ class Controller{
                             }).done(function (result) {
                                 if(result.success == 1){
                                     swal({
-                                            title: "Success", 
+                                            title: "Success",
                                             text: "Customer Linked successfully!",
                                             type: "success"
                                         },
                                         function(){
                                             location.reload();
                                         }
-                                                
+
                                     );
                                 }
                                 else{
@@ -649,16 +633,14 @@ class Controller{
                                 if(result.success == 1){
 
                                     swal({
-                                            title: "Success", 
-                                            text: "Customer un-assigned successfully!", 
+                                            title: "Success",
+                                            text: "Customer un-assigned successfully!",
                                             type: "success"
                                         },
-                                        function(){ 
+                                        function(){
                                             location.reload();
                                         }
                                     );
-
-
 
                                 }
                                 else{
@@ -697,23 +679,23 @@ class Controller{
 
     public function servers($vars)
     {
-        
+
         try{
-        
+
             // Get common module parameters
             $modulelink = $vars['modulelink'];
             $LANG = $vars['_lang'];
-            
-            
+
+
             $servers = [];
             $rsServerIds = [];
             $serversData = [];
-            
+
             $page = isset($_REQUEST['page']) ? $_REQUEST['page'] : 1;
             $showReassignServer = isset($_REQUEST['showReassignServer']) ? $_REQUEST['showReassignServer'] : "true";
             $search = isset($_REQUEST['search']) ? $_REQUEST['search'] : '';
             $filterField = isset($_REQUEST['filterField']) ? $_REQUEST['filterField'] : '';
- 
+
             $pageLink = $modulelink.'&action=servers';
             if(!empty($search) && !empty($filterField)){
                 $pageLink .= '&filterField='.$filterField.'&search='.$search;
@@ -722,24 +704,24 @@ class Controller{
             if(!empty($showReassignServer)){
                 $pageLink .= '&showReassignServer='.$showReassignServer;
             }
-            
+
             $prevPage = $page - 1 ;
             if($page == 1){
                 $prevPage = 1;
             }
             $nextPage = $page + 1 ;
-            
+
             /*get all servers*/
             $apiObj = rs_getAPIObj();
             $getServersResp = $apiObj->getServers($page, $showReassignServer, $search, $filterField);
-            
+
             if($getServersResp['success'] != true){
                 $errors = $getServersResp['errors'];
             }
             else{
                 $servers = $getServersResp['data'];
             }
-            
+
             foreach($servers as $server){
                 $rsServerId = $server['serverId'];
                 $serversData[$rsServerId] = [
@@ -762,28 +744,28 @@ class Controller{
                 ->select(
                         'a.id as hostingId',
                         'a.packageid',
-                        'a.regdate', 
-                        'c.name as packageName', 
+                        'a.regdate',
+                        'c.name as packageName',
                         'b.rsServerId',
                         'b.rsServerName',
                         'd.id as clientId',
                         'd.firstname',
-                        'd.lastname',                        
+                        'd.lastname',
                         'd.email',
                         'e.rsUserName'
                     )
-                ->leftJoin('mod_reliablesite_orders as b', 'b.hostingId','=', 'a.id')     
+                ->leftJoin('mod_reliablesite_orders as b', 'b.hostingId','=', 'a.id')
                 ->leftJoin('tblproducts AS c','c.id','=','a.packageid')
                 ->leftJoin('tblclients AS d','d.id','=','a.userId')
-                ->leftJoin('mod_reliablesite_customers AS e','e.clientId','=','d.id')    
+                ->leftJoin('mod_reliablesite_customers AS e','e.clientId','=','d.id')
                 ->where('c.servertype','autorelease')
-                ->whereIn('b.rsServerId', $rsServerIds)    
-                ->orderBy('a.regdate', 'desc')    
+                ->whereIn('b.rsServerId', $rsServerIds)
+                ->orderBy('a.regdate', 'desc')
                 ->get();
-            
+
             /*add order information if available in server data*/
             foreach ($rsOrders as $rsOrder){
-                
+
                 $rsServerId = $rsOrder->rsServerId;
                 if(isset($serversData[$rsServerId])){
                     $serversData[$rsServerId]['userId'] = $rsOrder->clientId;
@@ -803,7 +785,7 @@ class Controller{
                     <?php echo $LANG['backToHome.Label']; ?>
                 </a>
             </p>
-            
+
             <?php
                if(!empty($errors)){
                     foreach($errors as $error){
@@ -815,7 +797,7 @@ class Controller{
                else{
                 ?>
 
-                 
+
                 <h2>ReliableSite Servers</h2>
                 <form method="POST" action="<?php echo $pageLink; ?>">
                     <table class="form" width="100%">
@@ -834,9 +816,9 @@ class Controller{
                                         <option value="false" <?php if($showReassignServer=='false'){ echo "selected"; } ?>>No</option>
                                     </select>
                                     <input type="submit" value="Search" class="btn btn-primary">
-                                    
+
                                 </td>
-                                
+
                             </tr>
                         </tbody>
                     </table>
@@ -853,7 +835,7 @@ class Controller{
                     </thead>
                     <tbody>
                         <?php
-                            
+
                             foreach($serversData as $server){
                                 ?>
                                 <tr>
@@ -868,18 +850,18 @@ class Controller{
                                         <a href="configproducts.php?action=edit&id=<?php echo $server['packageId'] ?>" target="_blank"><?php echo $server['packageName']; ?></a>
                                         <?php } ?>
                                     </td>
-                                    
+
                                     <td class="text-center">
                                         <?php if(!empty($server['userId'])){ ?>
                                         <a href="clientssummary.php?userid=<?php echo $server['userId']; ?>" target="_blank"><?php echo $server['userFirstName'].' '.$server['userLastName']; ?></a>
                                         <?php } ?>
                                     </td>
-                                    
-                                    
+
+
                                     <td class="text-center">
-                                        <?php 
+                                        <?php
                                         echo '<a href="'.$modulelink.'&action=manageserver&rsid='.$server['rsServerId'].'" class="btn btn-primary btn-sm">'.$LANG['manageServer.Label'].'</a>';
-                                        
+
                                         ?>
                                     </td>
                                 </tr>
@@ -887,7 +869,7 @@ class Controller{
                             }
                         ?>
 
-                    </tbody>    
+                    </tbody>
                 </table>
                 <ul class="pager">
                     <li class="previous"><a href="<?php echo $pageLink?>&page=<?php echo $prevPage; ?>">« Previous Page</a></li>
@@ -901,22 +883,22 @@ class Controller{
             logActivity("ReliableSite: Error in {$e->getMessage()} ");
         }
     }
-    
+
     public function nullroutes($vars)
-    {   
+    {
         try{
-            
+
             // Get common module parameters
             $modulelink = $vars['modulelink'];
             $LANG = $vars['_lang'];
             $errors = [];
             $nullRoutes = [];
-            
+
             $page = isset($_REQUEST['page']) ? $_REQUEST['page'] : 1;
-            
+
             $searchIP = isset($_REQUEST['searchIP']) ? $_REQUEST['searchIP'] : '';
             $onlyActive = isset($_REQUEST['onlyActive']) ? $_REQUEST['onlyActive'] : "true";
-            
+
             $pageLink = $modulelink.'&action=nullroutes';
             if(!empty($searchIP)){
                 $pageLink .= '&searchIP='.$searchIP;
@@ -931,19 +913,19 @@ class Controller{
                 $prevPage = 1;
             }
             $nextPage = $page + 1 ;
-            
+
             /*get all routes*/
             $apiObj = rs_getAPIObj();
             $getNullRouteResp = $apiObj->getNullRoutes($page, $searchIP, $onlyActive);
-            
+
             if($getNullRouteResp['success'] != true){
                 $errors = $getNullRouteResp['errors'];
             }
             else{
                 $nullRoutes = $getNullRouteResp['data'];
             }
-            
-            
+
+
             ?>
             <p>
                 <a href="<?php echo $modulelink ?>" class="btn btn-info">
@@ -964,7 +946,7 @@ class Controller{
                             <td class="fieldlabel">Remove After:</td>
                             <td class="fieldarea input-150">
                                 <input type="text" class="form-control" name="removeTime" value="">
-                            </td>    
+                            </td>
                             <td class="fieldarea">
                                 <select class="form-control input-250" name="removeTimeType">
                                     <option value="">Please Select</option>
@@ -989,15 +971,15 @@ class Controller{
                     <input type="submit" id="btnAddNullRoute" value="Add Null Route" class="btn btn-primary">
                 </div>
             </form>
-            
-            
-            
+
+
+
             <?php
-            
-            
+
+
             if(empty($errors)){
                 ?>
-                
+
                 <h2>Manage Null Route</h2>
                 <form method="POST" action="<?php echo $pageLink; ?>">
                     <table class="form" width="100%">
@@ -1014,7 +996,7 @@ class Controller{
                                     </select>
                                     <input type="submit" value="Search" class="btn btn-primary">
                                 </td>
-                                
+
                             </tr>
                         </tbody>
                     </table>
@@ -1045,23 +1027,23 @@ class Controller{
                                     <td class="text-center"><?php echo ($nullRoute['nullRouteActive'] == 1) ? '<span class="label active">Yes</span>' : '<span class="label inactive">No</span>'; ?></td>
                                     <td class="text-center"><?php echo $nullRoute['nullRouteDescription']; ?></td>
                                     <td class="text-center">
-                                        <?php 
+                                        <?php
                                         if(!empty($nullRoute['nullRouteAddTime'])){
-                                            echo fromMySQLDate($nullRoute['nullRouteAddTime'], true, true); 
+                                            echo fromMySQLDate($nullRoute['nullRouteAddTime'], true, true);
                                         }
                                         ?>
                                     </td>
                                     <td class="text-center">
-                                        <?php 
+                                        <?php
                                         if(!empty($nullRoute['nullRouteRemoveTime'])){
-                                            echo fromMySQLDate($nullRoute['nullRouteRemoveTime'], true, true); 
+                                            echo fromMySQLDate($nullRoute['nullRouteRemoveTime'], true, true);
                                         }
                                         ?>
                                     </td>
                                     <td class="text-center">
-                                        <?php 
+                                        <?php
                                         if(!empty($nullRoute['scheduledRemove'])){
-                                            echo fromMySQLDate($nullRoute['scheduledRemove'], true, true); 
+                                            echo fromMySQLDate($nullRoute['scheduledRemove'], true, true);
                                         }
                                         ?>
                                     </td>
@@ -1076,14 +1058,14 @@ class Controller{
                             }
                         ?>
 
-                    </tbody>    
+                    </tbody>
                 </table>
                 <ul class="pager">
                     <li class="previous"><a href="<?php echo $pageLink; ?>&page=<?php echo $prevPage; ?>">« Previous Page</a></li>
                     <li class=""><a href="javascript:void();">Page <?php echo $page; ?></a></li>
                     <li class="next"><a href="<?php echo $pageLink; ?>&page=<?php echo $nextPage; ?>">Next Page »</a></li>
                 </ul>
-                
+
                 <script type="text/javascript">
                     function removeNullRoute(e, ip){
                         if (confirm("Are you sure you want to remove this null route?") == true) {
@@ -1104,11 +1086,11 @@ class Controller{
                                 if(result.success == 1){
 
                                     swal({
-                                            title: "Success", 
-                                            text: "Null Route removed successfully!", 
+                                            title: "Success",
+                                            text: "Null Route removed successfully!",
                                             type: "success"
                                         },
-                                        function(){ 
+                                        function(){
                                             location.reload();
                                         }
                                     );
@@ -1126,7 +1108,6 @@ class Controller{
 
                             });
 
-
                         }
                     }
                     jQuery(document).ready(function(){
@@ -1140,7 +1121,6 @@ class Controller{
 
                             btn.val('Adding...');
 
-
                             var url = jQuery(this).attr('action');
                             var data = jQuery(this).serialize();
 
@@ -1152,16 +1132,14 @@ class Controller{
                                 if(result.success == 1){
 
                                     swal({
-                                            title: "Success", 
-                                            text: "Successfully null routed!", 
+                                            title: "Success",
+                                            text: "Successfully null routed!",
                                             type: "success"
                                         },
-                                        function(){ 
+                                        function(){
                                             location.reload();
                                         }
                                     );
-
-
 
                                 }
                                 else{
@@ -1186,44 +1164,44 @@ class Controller{
                 <div class="alert alert-danger"><?php echo $errors[0]; ?></div>
                 <?php
             }
-            
+
         }
         catch (Exception $e){
             logActivity("ReliableSite: Error in {$e->getMessage()} ");
         }
     }
-    
+
     public function ddoshistory($vars)
-    {   
+    {
         try{
-            
+
             // Get common module parameters
             $modulelink = $vars['modulelink'];
             $LANG = $vars['_lang'];
             $errors = [];
             $ddosAttacks = [];
-            
+
             $ipAddress = isset($_REQUEST['ipAddress']) ? $_REQUEST['ipAddress'] : '';
             $page = isset($_REQUEST['page']) ? $_REQUEST['page'] : 1;
-            
+
             $prevPage = $page - 1 ;
             if($page == 1){
                 $prevPage = 1;
             }
             $nextPage = $page + 1 ;
-            
+
             /*get all DDos Attacks*/
             $apiObj = rs_getAPIObj();
             $getDDosAttacksResp = $apiObj->GetDDoSAttacks($page, $ipAddress);
-            
+
             if($getDDosAttacksResp['success'] != true){
                 $errors = $getDDosAttacksResp['errors'];
             }
             else{
                 $ddosAttacks = $getDDosAttacksResp['data'];
             }
-            
-            
+
+
             ?>
             <p>
                 <a href="<?php echo $modulelink ?>" class="btn btn-info">
@@ -1240,22 +1218,22 @@ class Controller{
                             <td class="fieldlabel">IP Address:</td>
                             <td class="fieldarea">
                                 <input type="text" class="form-control input-250 input-inline" name="ipAddress" autocomplete="off" value="<?php echo $ipAddress ?>">
-                                
+
                                 <input type="submit" id="searchByIP" value="Search" class="btn btn-primary">
                             </td>
                         </tr>
                     </tbody>
                 </table>
             </form>
-            
-            
-            
+
+
+
             <?php
-            
-            
+
+
             if(empty($errors)){
                 ?>
-                
+
                 <h2>DDos History</h2>
                 <table class="datatable" width="100%">
                     <thead>
@@ -1288,12 +1266,12 @@ class Controller{
                                 ?>
                                     <tr>
                                         <td class="text-center" colspan="5">No Data Found</td>
-                                    </tr>    
-                                <?php    
+                                    </tr>
+                                <?php
                             }
                         ?>
 
-                    </tbody>    
+                    </tbody>
                 </table>
                 <ul class="pager">
                     <li class="previous"><a href="<?php echo $modulelink; ?>&action=ddoshistory&page=<?php echo $prevPage; ?>">« Previous Page</a></li>
@@ -1307,27 +1285,27 @@ class Controller{
                 <div class="alert alert-danger"><?php echo $errors[0]; ?></div>
                 <?php
             }
-            
+
         }
         catch (Exception $e){
             logActivity("ReliableSite: Error in {$e->getMessage()} ");
         }
     }
-    
+
     function manageserver($vars){
         try{
-            
+
             global $CONFIG;
             // Get common module parameters
             $systemUrl = $CONFIG['SystemURL'];
             $modulelink = $vars['modulelink'];
             $LANG = $vars['_lang'];
             $errors = [];
-            
+
             $rsServerId = isset($_REQUEST['rsid']) ? $_REQUEST['rsid'] : 0;
             $serverDetail = [];
             $ipAddressList = [];
-           
+
             //get server details
             $apiObj = rs_getAPIObj();
             $getServerResp = $apiObj->getServerDetails($rsServerId);
@@ -1336,10 +1314,9 @@ class Controller{
                 $serverDetail = $getServerResp['data']['server'];
                 $ipAddressList = $getServerResp['data']['ipAddressList'];
 
-
                 /*get current server is linked with order or not*/
                 $isAssigned = false;
-              
+
                 $assignedOrder = Capsule::table("mod_reliablesite_orders")
                         ->select('tblclients.email', 'mod_reliablesite_orders.hostingId','mod_reliablesite_orders.rsServerId')
                         ->join('tblhosting', 'tblhosting.id','=','mod_reliablesite_orders.hostingId')
@@ -1359,18 +1336,18 @@ class Controller{
                             'a.id as hostingId',
                             'a.regdate',
                             'd.firstname',
-                            'd.lastname',                        
+                            'd.lastname',
                             'd.email'
                         )
-                        
+
                     ->leftJoin('tblproducts AS c','c.id','=','a.packageid')
                     ->leftJoin('tblclients AS d','d.id','=','a.userId')
                     ->join('mod_reliablesite_customers AS e','e.clientId','=','d.id')
                     ->whereNotIn('a.id',function($query) {
                         $query->select('mod_reliablesite_orders.hostingId')->from('mod_reliablesite_orders');
-                    }) 
+                    })
                     ->where('c.servertype','autorelease')
-                    ->orderBy('a.regdate', 'desc')    
+                    ->orderBy('a.regdate', 'desc')
                     ->get();
                 }
 
@@ -1378,9 +1355,9 @@ class Controller{
             else{
                 $errors = $getServerResp['errors'];
             }
-            
-        
-            
+
+
+
             ?>
             <p>
                 <a href="<?php echo $modulelink ?>" class="btn btn-info">
@@ -1392,8 +1369,8 @@ class Controller{
                     Back to Servers
                 </a>
             </p>
-            
-            
+
+
             <?php
                if(!empty($errors)){
                     foreach($errors as $error){
@@ -1407,7 +1384,7 @@ class Controller{
             <h2>Assign to WHMCS Product</h2>
             <div class="alert alert-info">
             Assign this server to an existing WHMCS product using the product ID. The product ID can be found in the URL when selecting a specific product/service under Clients > Products/Services. Only products/services with users linked to WHMCS users will be listed. To link users, use the Manage Users menu.
-            </div>    
+            </div>
             <form id="rsAssinServer" method="post" action="<?php echo $modulelink ?>&action=assignserver">
                 <table class="form" width="100%">
                     <tbody>
@@ -1419,7 +1396,7 @@ class Controller{
                             </td>
                             <td class="fieldlabel">WHMCS Product/Service ID:</td>
                             <td class="fieldarea">
-                            <?php 
+                            <?php
                             if($isAssigned == true){
                                 ?>
                                 <input type="text" class="form-control input-250 input-inline" name="order" value="<?php echo "{$assignedOrder->email} (#{$assignedOrder->hostingId})" ?>" readonly>
@@ -1428,15 +1405,15 @@ class Controller{
                             }
                             else{
                                 ?>
-                                
+
                                 <script src="<?php echo $systemUrl ?>/modules/addons/rspanel/templates/js/select2.full.min.js"></script>
                                 <link rel="stylesheet" type="text/css" href="<?php echo $systemUrl ?>/modules/addons/rspanel/templates/css/select2.min.css">
-                               
+
                                 <select class="form-control input-250" name="hostingId">
                                     <option value="">Please Select</option>
                                     <?php
                                         foreach ($unAssignedOrders as $rsOrder){
-                                            
+
                                             $selected = '';
                                             if($rsOrder->hostingId == $vars['sid']){
                                                 $selected = 'selected';
@@ -1452,7 +1429,7 @@ class Controller{
                                 </script>
                                 <?php
                             }
-                            ?>    
+                            ?>
                             </td>
                         </tr>
                     </tbody>
@@ -1464,11 +1441,11 @@ class Controller{
                         <?php
                     }
                     else{
-                    ?>    
+                    ?>
                         <input type="submit" id="btnAssignServer" value="<?php echo $LANG['assignServer.Label']; ?>" class="btn btn-primary">
                     <?php
                     }
-                    ?>    
+                    ?>
 
                 </div>
             </form>
@@ -1504,7 +1481,6 @@ class Controller{
 
                         btn.val('Assigning...');
 
-
                         var url = jQuery(this).attr('action');
                         var data = jQuery(this).serialize();
 
@@ -1516,16 +1492,14 @@ class Controller{
                             if(result.success == 1){
 
                                 swal({
-                                        title: "Success", 
-                                        text: "Server assigned successfully!", 
+                                        title: "Success",
+                                        text: "Server assigned successfully!",
                                         type: "success"
                                     },
-                                    function(){ 
+                                    function(){
                                         location.reload();
                                     }
                                 );
-
-
 
                             }
                             else{
@@ -1562,16 +1536,14 @@ class Controller{
                             if(result.success == 1){
 
                                 swal({
-                                        title: "Success", 
-                                        text: "Server un-assigned successfully!", 
+                                        title: "Success",
+                                        text: "Server un-assigned successfully!",
                                         type: "success"
                                     },
-                                    function(){ 
+                                    function(){
                                         location.reload();
                                     }
                                 );
-
-
 
                             }
                             else{
@@ -1592,7 +1564,7 @@ class Controller{
                 });
 
                 function unAssignServer(rsServerId){
-                  
+
                     jQuery("button#btnUnassignServer").attr('data-serverid', rsServerId);
                     jQuery('#unassignConfirmModal').modal('show');
                 }
@@ -1620,8 +1592,8 @@ class Controller{
                         <td class="fieldarea">
                             <?php echo $serverDetail['memorySize'].' '.$serverDetail['memoryType']  ?>
                         </td>
-                       
-                        
+
+
                     </tr>
 
                     <tr>
@@ -1636,11 +1608,11 @@ class Controller{
                     </tr>
                 </tbody>
             </table>
-            
+
             <h2>Storage</h2>
             <table class="form" width="100%">
             <tr>
-                        
+
                 <td class="fieldlabel">Drive 1</td>
                 <td class="fieldarea">
                     <?php echo $serverDetail['hardDrive1']; ?>
@@ -1651,7 +1623,7 @@ class Controller{
                     </td>
                 </tr>
                 <tr>
-                    
+
                     <td class="fieldlabel">Drive 3</td>
                     <td class="fieldarea">
                         <?php echo $serverDetail['hardDrive3']; ?>
@@ -1671,14 +1643,14 @@ class Controller{
                         <?php echo $serverDetail['primaryNIC']; ?>
                     </td>
                 </tr>
-            </table>    
+            </table>
             <div class="btn-container">
                 <a href="<?php echo $modulelink.'&action=backupstorage&rsid='.$rsServerId ?>" class="btn btn-primary">
                     Manage Backup Storage
                 </a>
             </div>
-            
-            
+
+
             <h2>Bandwidth Usage Summary - Last 30 Days </h2>
             <table class="form" width="100%">
                 <tbody>
@@ -1693,19 +1665,19 @@ class Controller{
                         <td class="fieldarea">
                             <?php echo $serverDetail['bandwidthUsed'] ?> GB
                         </td>
-                        
+
                     </tr>
                     <tr>
                         <td class="fieldlabel">Full Speed Bandwidth</td>
                         <td class="fieldarea">
                             <?php echo $serverDetail['bandwidthAllowed'] ?> GB
                         </td>
-                       
+
                     </tr>
                 </tbody>
             </table>
-            
-            <div class="btn-container">                
+
+            <div class="btn-container">
                 <a href="<?php echo $modulelink.'&action=bwstats&rsid='.$rsServerId ?>" class="btn btn-primary">
                     Bandwidth Graph
                 </a>
@@ -1718,21 +1690,21 @@ class Controller{
                         <td class="fieldarea">
                             <?php echo $serverDetail['username'] ?>
                         </td>
-                       
+
                     </tr>
                     <tr>
-                       
+
                         <td class="fieldlabel">Password</td>
                         <td class="fieldarea">
                             <?php echo $serverDetail['password']; ?>
                         </td>
-                         
+
                     </tr>
                 </tbody>
             </table>
-            <?php 
+            <?php
             if(count($ipAddressList) > 0){
-                
+
                 ?>
                 <h2>Server IP Assignment</h2>
                 <table class="form" width="100%">
@@ -1754,7 +1726,7 @@ class Controller{
                             <td class="fieldlabel">IP Address</td>
                             <td class="fieldarea">
                                 <select class="form-control select-inline" name="serverIP" id="serverIP" onchange="setIPAddressData(this)">
-                                    <?php 
+                                    <?php
                                     foreach($ipAddressList as $item){
                                         echo '<option value="'.$item['ipDescription'].'" data-custommac="'.$item['customMac'].'" data-ipaddressid="'.$item['ipAddressId'].'">'.$item['ipDescription'].'</option>';
                                     }
@@ -1764,7 +1736,7 @@ class Controller{
                             </td>
 
                         </tr>
-                        
+
                         <?php
                         if($serverDetail['serverMac']){
                             ?>
@@ -1782,7 +1754,7 @@ class Controller{
                                 </td>
 
                             </tr>
-                        
+
                             <tr>
                                 <td class="fieldlabel"></td>
                                 <td>
@@ -1792,14 +1764,14 @@ class Controller{
                             </tr>
                         <?php
                         }
-                        ?>    
+                        ?>
                         <tr>
                             <td colspan="2"><strong>Total IPs: <?php echo count($ipAddressList) ?></strong></td>
                         </tr>
                         <tr>
                             <td colspan="2">
-                               
-                                   
+
+
                     <table class="table table-list dataTable no-footer">
                         <thead>
                         <tr>
@@ -1820,28 +1792,28 @@ class Controller{
                                     <td class="text-center"><?php echo $item['ipGateway']; ?></td>
                                     <td class="text-center"><?php echo $item['ipSubnet'] ?></td>
                                     <td class="text-center"><?php echo $item['customMac'] ?></td>
-                                </tr> 
-                                <?php    
-                            }    
+                                </tr>
+                                <?php
+                            }
                             ?>
-                        </tbody>    
-                    </table>    
+                        </tbody>
+                    </table>
                             </td>
                         </tr>
-                        
+
                     </tbody>
                 </table>
-                  
-            <?php    
+
+            <?php
             }
             ?>
             <div class="btn-container">
                 <a href="<?php echo $modulelink.'&action=managekvm&rsid='.$rsServerId ?>" class="btn btn-primary">
                     KVM Over IP
                 </a>
-                <input id="btnPowerOn" type="button" class="btn btn-primary" value="Power On"> 
+                <input id="btnPowerOn" type="button" class="btn btn-primary" value="Power On">
                 <input id="btnPowerOff" type="button" class="btn btn-primary" value="Power Off">
-            </div>  
+            </div>
             <script type="text/javascript">
                 jQuery(document).ready(function(){
 
@@ -1853,7 +1825,6 @@ class Controller{
                             var oldBtnHtml = btn.val();
 
                             btn.val('Processing...');
-
 
                             var url =  "<?php echo $modulelink.'&rsid='.$rsServerId.'&action=dopoweron' ?>";
 
@@ -1920,7 +1891,7 @@ class Controller{
                             btn.val('Updating...');
 
                             var url =  "<?php echo $modulelink.'&rsid='.$rsServerId.'&action=setmacaddress' ?>";
-                           
+
                             var ip = $("select#serverIP").val();
                             var macAddrType = $("input[name='macAddrType']:checked").val();
                             var customMAC = $("input#customMAC").val();
@@ -1943,7 +1914,7 @@ class Controller{
                             })
 
                         }
-                    });    
+                    });
 
                     jQuery("input[name='macAddrType']").change(function(e){
                         if($(this).val() == 'custom'){
@@ -1956,14 +1927,14 @@ class Controller{
 
                     /*Trigger change on page load*/
                     $("select#serverIP").change();
-                }); 
+                });
 
                 function setIPAddressData(e){
                     /*set reverse dns url id*/
                     var ipAddressId  = $(e).find(":selected").attr('data-ipaddressid');
                     var reverseDNSUrl =  "<?php echo $modulelink.'&rsid='.$rsServerId.'&action=reversedns&ipid=' ?>"+ipAddressId;
                     $("a#btnReverseDNS").attr('href', reverseDNSUrl);
-                
+
                     var customMAC  = $(e).find(":selected").attr('data-custommac');
                     $("input#customMAC").val(customMAC);
                     if(customMAC == ''){
@@ -1973,8 +1944,8 @@ class Controller{
                         $("input#macAddrTypeCustom").attr("checked", true).change();
                     }
                 }
-            </script>   
-           
+            </script>
+
             <?php
             }
         }
@@ -1982,24 +1953,24 @@ class Controller{
             logActivity("ReliableSite: Error in {$e->getMessage()} ");
         }
     }
-    
+
     function manageos($vars){
         try{
-            
+
             // Get common module parameters
             $modulelink = $vars['modulelink'];
             $LANG = $vars['_lang'];
             $errors = [];
-            
+
             $rsServerId = isset($_REQUEST['rsid']) ? $_REQUEST['rsid'] : 0;
             $isInstalling = false;
             $installationStatus = '';
             $serverDetail = [];
             $ipAddressList = [];
             $compitableOS = [];
-        
-            
-              
+
+
+
             $apiObj = rs_getAPIObj();
             //get server details
             $getServerResp = $apiObj->getServerDetails($rsServerId);
@@ -2011,7 +1982,7 @@ class Controller{
             else{
                 $errors = $getServerResp['errors'];
             }
-        
+
             //get CDR Range
             $ipAddressData = [];
             foreach($ipAddressList as $ipData){
@@ -2020,7 +1991,6 @@ class Controller{
                 $gateway = $ipData['ipGateway'];
 
                 $ips = CidrToIpRange($ipAddress, $gateway);
-
 
                 $ipAddressData[$ipAddress] = [
                     'gateway' => $gateway,
@@ -2040,7 +2010,7 @@ class Controller{
                 $isInstalling = true;
                 $installationStatus = $installStatusResp['data'];
             }
-        
+
             if(!$isInstalling){
                 //get OS list
                 $getOSResp = $apiObj->GetCompatibleOS($rsServerId);
@@ -2052,7 +2022,7 @@ class Controller{
                     $errors = $getOSResp['errors'];
                 }
             }
-            
+
             ?>
             <p>
                 <a href="<?php echo $modulelink ?>" class="btn btn-info">
@@ -2061,7 +2031,7 @@ class Controller{
                 </a>
             </p>
             <h2>Install/Re-Install Operating System</h2>
-            
+
             <?php
             if(!empty($errors)){
                  foreach($errors as $error){
@@ -2089,9 +2059,9 @@ class Controller{
                                     <?php echo $installationStatus; ?>
                                 </td>
                             </tr>
-                            
+
                         </tbody>
-                    </table>    
+                    </table>
                     <div class="btn-container">
                         <input type="button" id="btnCancelInstall" class="btn btn-danger" value="Cancel Install">
                         <a href="" class="btn btn-primary">
@@ -2107,7 +2077,6 @@ class Controller{
 
                                 btn.attr('disabled',true);
                                 btn.val('Cancelling...');
-
 
                                 var url = "<?php echo $modulelink.'&rsid='.$rsServerId.'&action=cancelinstallos' ?>";
 
@@ -2129,14 +2098,14 @@ class Controller{
                                 });
                             });
                         });
-                    </script> 
-                     
+                    </script>
+
                     <?php
-                    
+
                 }
                 else{
                     ?>
-                    <form id="frmInstallOS" method="post" action="<?php echo $modulelink.'&action=installos&rsid='.$rsServerId; ?>"> 
+                    <form id="frmInstallOS" method="post" action="<?php echo $modulelink.'&action=installos&rsid='.$rsServerId; ?>">
                         <div class="alert alert-warning">This process will wipe all of the data on this server.</div>
                         <div id="rsError"></div>
                         <table class="form" width="100%">
@@ -2232,7 +2201,7 @@ class Controller{
                                 Back to Manage
                             </a>
                         </div>
-                    </form>    
+                    </form>
                     <script type="text/javascript">
                         var ipAddressData = <?php echo $ipAddressDataJson; ?>;
                         var modulelink = "<?php echo $modulelink ?>";
@@ -2242,7 +2211,7 @@ class Controller{
 
                             jQuery("select#serverIPBlock").change(function(){
                                 var ipBlock = jQuery(this).val();
-                               
+
                                 /*hide all serverIp*/
                                 jQuery("select#serverIP option").hide();
 
@@ -2268,7 +2237,6 @@ class Controller{
                                 var oldBtnHtml = btn.val();
 
                                 btn.val('Installing...');
-
 
                                 var url = jQuery(this).attr('action');
                                 var data = jQuery(this).serialize();
@@ -2326,7 +2294,7 @@ class Controller{
                                             var options = '<option value="">--Please Select--</option>';
                                             jQuery(result.partitionSchemes).each(function(index, partitionScheme){
                                                 console.log(partitionScheme.partitioningSchemeId);
-                                                options += '<option value="'+partitionScheme.partitioningSchemeId+'">'+partitionScheme.title+'</option>'; 
+                                                options += '<option value="'+partitionScheme.partitioningSchemeId+'">'+partitionScheme.title+'</option>';
                                             });
 
                                             dd.html(options);
@@ -2348,15 +2316,15 @@ class Controller{
                             jQuery("select#serverIPBlock").change();
 
                         });
-                    </script> 
-                     
-                    <?php 
+                    </script>
+
+                    <?php
                 }
                 ?>
-                       
-                
-               
-           
+
+
+
+
             <?php
             }
         }
@@ -2364,10 +2332,10 @@ class Controller{
             logActivity("ReliableSite: Error in {$e->getMessage()} ");
         }
     }
-    
+
     function managekvm($vars){
         try{
-            
+
             // Get common module parameters
             $modulelink = $vars['modulelink'];
             $LANG = $vars['_lang'];
@@ -2376,8 +2344,8 @@ class Controller{
             $rsServerId = isset($_REQUEST['rsid']) ? $_REQUEST['rsid'] : 0;
             $kvmDetails = [];
             $IPMISessions = [];
-        
-           
+
+
                 //get server details
                 $apiObj = rs_getAPIObj();
 
@@ -2387,9 +2355,9 @@ class Controller{
 
                     $serverDetail = $getServerResp['data']['server'];
 
-                   
+
                     //get KVM Details
-                    
+
                     $getKVMResp = $apiObj->getKVMDetails($rsServerId);
 
                     if($getKVMResp['success'] == true){
@@ -2415,18 +2383,18 @@ class Controller{
                 else{
                     $errors = $getServerResp['errors'];
                 }
-        
-            
+
+
             ?>
             <p>
                 <a href="<?php echo $modulelink.'&action=manageserver&rsid='.$rsServerId ?>" class="btn btn-info">
                     <i class="fa fa-arrow-left"></i>
                     Back to Server Management
                 </a>
-                
+
             </p>
             <h2>KVM Over IP</h2>
-            
+
             <?php
                if(!empty($errors)){
                     foreach($errors as $error){
@@ -2437,7 +2405,7 @@ class Controller{
                }
                else{
             ?>
-            <div class="alert alert-info">Use the KVM Over IP interface to control the power of the server (power on, power off, reset) and to access the server directly from within the console if the server is not remotely accessible over the network. For more advanced users the KVM interface can also be used to completely re-install the operating system on the server.</div>             
+            <div class="alert alert-info">Use the KVM Over IP interface to control the power of the server (power on, power off, reset) and to access the server directly from within the console if the server is not remotely accessible over the network. For more advanced users the KVM interface can also be used to completely re-install the operating system on the server.</div>
             <table class="form" width="100%">
                 <tbody>
                     <tr>
@@ -2446,14 +2414,14 @@ class Controller{
                             <?php echo $serverDetail['serverLabel']; ?>
                         </td>
                     </tr>
-                    
+
                     <tr>
                         <td class="fieldlabel">Your IP</td>
                         <td class="fieldarea">
                         <input type="text" class="form-control input-250" name="yourIP" value="<?php echo $yourIP ?>">
                         </td>
                     </tr>
-                    
+
                     <tr>
                         <td class="fieldlabel">IPMI Access</td>
                         <td class="fieldarea">
@@ -2473,11 +2441,11 @@ class Controller{
                     </tr>
                     <?php
                     if($kvmDetails['accessEnabled'] == true){
-                    ?>    
+                    ?>
                         <tr>
                             <td class="fieldlabel">KVM IP</td>
                             <td class="fieldarea">
-                                <?php 
+                                <?php
                                 echo $kvmDetails['kvM_IP'];
                                 if($kvmDetails['kvM_IP']){
                                     echo ' <a class="btn btn-primary btn-sm" href="https://'.$kvmDetails['kvM_IP'].'" target="_blank">Launch KVM</a>';
@@ -2485,14 +2453,14 @@ class Controller{
                                 ?>
                             </td>
                         </tr>
-                        
+
                         <tr>
                             <td class="fieldlabel">KVM Username</td>
                             <td class="fieldarea">
                                 <?php echo $kvmDetails['kvM_User'] ?>
                             </td>
                         </tr>
-                        
+
                         <tr>
                             <td class="fieldlabel">KVM Password</td>
                             <td class="fieldarea">
@@ -2501,10 +2469,10 @@ class Controller{
                         </tr>
                     <?php
                     }
-                    ?>    
+                    ?>
                 </tbody>
             </table>
-            
+
             <h2>IPMI Sessions</h2>
             <table class="datatable" width="100%">
                 <thead>
@@ -2533,29 +2501,28 @@ class Controller{
                         ?>
                         <tr>
                             <td colspan="4" class="text-center">No active IPMI Sessions</td>
-                        </tr>    
+                        </tr>
                         <?php
                     }
                     ?>
-                </tbody>    
+                </tbody>
             </table>
-            
+
             <div class="btn-container">
                 <a href="<?php echo $modulelink.'&action=manageserver&rsid='.$rsServerId ?>" class="btn btn-primary">
                 Back to Server Management
                 </a>
             </div>
-                
+
             <script type="text/javascript">
                 jQuery(document).ready(function(){
-                    
+
                     jQuery("input#btnEnableKVM").click(function(e){
-                            
+
                         var btn = jQuery(this);
 
                         btn.attr('disabled',true);
                         btn.val('Enabling...');
-
 
                         var url = "<?php echo $modulelink.'&rsid='.$rsServerId.'&action=enablekvm' ?>";
                         var remoteIP = jQuery("input[name='yourIP']").val();
@@ -2578,16 +2545,16 @@ class Controller{
 
                         });
                     });
-                    
+
                     jQuery("input#btnDisableKVM").click(function(e){
-                            
+
                         var btn = jQuery(this);
 
                         btn.attr('disabled',true);
                         btn.val('Disabling...');
-                        
+
                         var url = "<?php echo $modulelink.'&rsid='.$rsServerId.'&action=disablekvm' ?>";
-                        
+
                         $.ajax({
                             url : url,
                             method : "post"
@@ -2606,8 +2573,8 @@ class Controller{
                         });
                     });
                 });
-            </script>            
-           
+            </script>
+
             <?php
             }
         }
@@ -2615,21 +2582,21 @@ class Controller{
             logActivity("ReliableSite: Error in {$e->getMessage()} ");
         }
     }
-    
+
     function bwstats($vars){
         try{
-            
+
             // Get common module parameters
             $modulelink = $vars['modulelink'];
             $LANG = $vars['_lang'];
             $errors = [];
-            
+
             $rsServerId = isset($_REQUEST['rsid']) ? $_REQUEST['rsid'] : 0;
-            
-            
+
+
             $period = (isset($_GET['period']) ? $_GET['period'] : 'hour');
             $timezone = (isset($_GET['tz']) ? $_GET['tz'] : '46');
-            
+
             $pagelink = $modulelink.'&rsid='.$rsServerId.'&action=bwstats';
 
             $timezones = rsgetTimeZoneList();
@@ -2643,16 +2610,16 @@ class Controller{
             $periodDateFormats = [
                'hour' => 'H:i:s', 'day' => 'H:i:s', 'month' => 'Y-m-d', 'year' => 'Y-m-d'
             ];
-            
+
             $chartTitle = '';
             $chartData = [];
-        
-            
 
-            
+
+
+
             //get server details
             $apiObj = rs_getAPIObj();
-                
+
             //get Bandwith Graph
             $getBandwidthResp = $apiObj->GetBandwidthGraph($rsServerId, $period, $timezoneOffset);
 
@@ -2682,9 +2649,9 @@ class Controller{
             else{
                 $errors = $getBandwidthResp['errors'];
             }
-            
-        
-            
+
+
+
             ?>
             <script type="text/javascript" src="https://www.gstatic.com/charts/loader.js"></script>
             <p>
@@ -2704,7 +2671,7 @@ class Controller{
                     }
                }
                else{
-                $chartData = json_encode($chartData);   
+                $chartData = json_encode($chartData);
                 ?>
                 <div class="row text-center">
                     <div class="col-sm-1 mt-2">
@@ -2718,7 +2685,7 @@ class Controller{
                                     echo '<option value="'.$key.'" '.$selected.'>'.$label.'</option>';
                                 }
                             ?>
-                            
+
                         </select>
                     </div>
                     <div class="col-sm-1 mt-2">
@@ -2776,8 +2743,6 @@ class Controller{
                     </a>
                 </div>
 
-
-
                 <?php
             }
         }
@@ -2785,26 +2750,26 @@ class Controller{
             logActivity("ReliableSite: Error in {$e->getMessage()} ");
         }
     }
-    
+
     function backupstorage($vars){
         try{
-            
+
             // Get common module parameters
             $modulelink = $vars['modulelink'];
             $LANG = $vars['_lang'];
             $errors = [];
-            
+
             $rsServerId = isset($_REQUEST['rsid']) ? $_REQUEST['rsid'] : 0;
             $backupStorage = [];
-        
-            
+
+
                 //get server details
                 $apiObj = rs_getAPIObj();
                 //get KVM Details
                 $getBackupStorageResp = $apiObj->GetCustomerBackupStorage($rsServerId);
-                
-                
-        
+
+
+
                 if($getBackupStorageResp['success'] == true){
                     if(!empty($getBackupStorageResp['data']) && isset($getBackupStorageResp['data'][0]['backupSpaceId'])){
                         $backupSpaceId = $getBackupStorageResp['data'][0]['backupSpaceId'];
@@ -2828,9 +2793,9 @@ class Controller{
                 else{
                     $errors = $getBackupStorageResp['errors'];
                 }
-            
-        
-            
+
+
+
             ?>
             <p>
                 <a href="<?php echo $modulelink ?>" class="btn btn-info">
@@ -2839,7 +2804,7 @@ class Controller{
                 </a>
             </p>
             <h2>Manage Backup Storage</h2>
-            
+
             <?php
                if(!empty($errors)){
                     foreach($errors as $error){
@@ -2851,7 +2816,7 @@ class Controller{
                else{
             ?>
             <form id="frmbackupStorage" method="post" action="<?php echo $modulelink.'&action=updatebackupstorage&rsid='.$rsServerId ?>">
-                    
+
                 <div id="rsError"></div>
                 <table class="form" width="100%">
                     <tbody>
@@ -2881,7 +2846,7 @@ class Controller{
                         <tr>
                             <td class="fieldlabel">Size Remaining</td>
                             <td class="fieldarea">
-                                <?php 
+                                <?php
                                 echo $backupStorage['sizeRemaining'];
 
                                 ?>
@@ -2895,7 +2860,7 @@ class Controller{
                                     <?php
                                     if($ftp['linkType'] == 'Private'){
                                         echo "<strong>Private Account</strong>";
-                                    }    
+                                    }
                                     else if($ftp['linkType'] == 'Public'){
                                         echo "<strong>Public Account</strong>";
                                     }
@@ -2916,7 +2881,7 @@ class Controller{
                                     <?php
                                     if($ftp['linkType'] == 'Private'){
                                         echo $ftp['ftpPrivateIP'];
-                                    }    
+                                    }
                                     else if($ftp['linkType'] == 'Public'){
                                        echo $ftp['ftpPublicIP'];
                                     }
@@ -2947,7 +2912,6 @@ class Controller{
                         }
                         ?>
 
-
                     </tbody>
                 </table>
                 <div class="btn-container">
@@ -2956,16 +2920,16 @@ class Controller{
                         Back to Manage
                     </a>
                 </div>
-            </form>    
+            </form>
             <script type="text/javascript">
-                    
+
                 var modulelink = "<?php echo $modulelink; ?>";
-                
-                    
+
+
                     jQuery(document).ready(function(){
-                        
+
                         jQuery("input#btnUpdateStorage").click(function(e){
-                            
+
                             jQuery('#rsError').html('');
                             var btn = jQuery(this);
                             var frm = jQuery("form#frmbackupStorage");
@@ -2975,7 +2939,7 @@ class Controller{
 
                             btn.val('Updating...');
 
-                            
+
                             var url = frm.attr('action');
                             var data = frm.serialize();
 
@@ -3008,8 +2972,8 @@ class Controller{
                             });
                         });
                     });
-                </script>       
-           
+                </script>
+
             <?php
             }
         }
@@ -3017,24 +2981,24 @@ class Controller{
             logActivity("ReliableSite: Error in {$e->getMessage()} ");
         }
     }
-    
+
     function reversedns($vars){
         try{
-            
+
             // Get common module parameters
             $modulelink = $vars['modulelink'];
             $LANG = $vars['_lang'];
             $errors = [];
-            
+
             $rsServerId = isset($_REQUEST['rsid']) ? $_REQUEST['rsid'] : 0;
             $ipAddressId = (isset($_GET['ipid']) ? $_GET['ipid'] : '');
             $serverDetail = [];
             $rDNSIPs = [];
-        
-           
+
+
                 //get server details
                 $apiObj = rs_getAPIObj();
-                
+
                 //get server details
                 $getServerResp = $apiObj->getServerDetails($rsServerId);
 
@@ -3068,9 +3032,9 @@ class Controller{
                 else{
                     $errors = $getServerResp['errors'];
                 }
-            
-        
-            
+
+
+
             ?>
             <p>
                 <a href="<?php echo $modulelink ?>" class="btn btn-info">
@@ -3079,7 +3043,7 @@ class Controller{
                 </a>
             </p>
             <h2>Reverse DNS</h2>
-            
+
             <?php
                if(!empty($errors)){
                     foreach($errors as $error){
@@ -3104,7 +3068,7 @@ class Controller{
                             <td class="fieldlabel">IP Address</td>
                             <td class="fieldarea">
                                 <select class="form-control select-inline" name="ipAddress" id="ipAddress">
-                                <?php    
+                                <?php
                                 foreach($rDNSIPs as $key => $item){
                                     echo '<option value="'.$item.'">'.$item.'</option>';
                                 }
@@ -3128,23 +3092,23 @@ class Controller{
                         Back to Manage
                     </a>
                 </div>
-            </form>    
+            </form>
             <script type="text/javascript">
                 jQuery(document).ready(function(){
                     var modulelink = "<?php echo $modulelink ?>";
                     var rsid = "<?php echo $rsServerId; ?>";
                     var ipAddressId = "<?php echo $ipAddressId; ?>";
-                    
+
                     jQuery("select#ipAddress").change(function(){
-                            
+
                             var dd = $(this);
                             var ipAddress = dd.val();
-                           
+
                             $('#rsError').html('');
                             $("form#frmrDNS input[name='rDNSRecord']").val('');
 
                             dd.attr('disabled',true);
-                            
+
                             var url = modulelink+"&action=getreversedns&rsid="+rsid;
                             var data = {ipAddressId : ipAddressId, ipAddress: ipAddress}
 
@@ -3170,20 +3134,19 @@ class Controller{
                                 dd.attr('disabled',false);
 
                             });
-                            
+
                     });
-                    
+
                     jQuery("form#frmrDNS").submit(function(e){
                             e.preventDefault();
                             $('#rsError').html('');
-                            
+
                             var btn = jQuery("form#frmrDNS input#btnSaveReverseDNS");
 
                             btn.attr('disabled',true);
                             var oldBtnHtml = btn.val();
 
                             btn.val('Updating...');
-
 
                             var url = jQuery(this).attr('action');
                             var data = jQuery(this).serialize();
@@ -3213,13 +3176,13 @@ class Controller{
                             });
                         });
 
-                        
-                        
+
+
                         /*Fired manually on page load*/
                         jQuery("select#ipAddress").change();
                 });
-            </script>            
-           
+            </script>
+
             <?php
             }
         }
@@ -3229,9 +3192,9 @@ class Controller{
     }
 
     public function products($vars)
-    {   
+    {
         try{
-            
+
             // Get common module parameters
             $modulelink = $vars['modulelink'];
             $LANG = $vars['_lang'];
@@ -3266,18 +3229,17 @@ class Controller{
 
             $importPackageGroup = rsGetSettings('import_package_group');
             $importProfitMargin = rsGetSettings('import_profit_margin');
-            
+
             $importCurrencyCode = rsGetSettings('import_currency_code');
 
             $importCurrencyCode = explode(',', $importCurrencyCode);
 
-
             $importConfigStyle = rsGetSettings('import_config_style');
             $importEnableCronEmail = rsGetSettings('import_enable_cron_email');
             $excludedProducts = rsGetSettings('import_excluded_products');
-            
+
             $importCronHour = rsGetSettings('import_cron_hour');
-            
+
             $importCronHour = explode(',', $importCronHour);
 
             $excludedProducts = explode(',', $excludedProducts);
@@ -3294,7 +3256,7 @@ class Controller{
             if($currenciesResponse['result'] == 'success'){
                 $currencies = $currenciesResponse['currencies']['currency'];
             }
-            
+
             /*get all products*/
             $apiProducts = \Inventory_API::fetchProducts(true);
 
@@ -3309,8 +3271,8 @@ class Controller{
                 foreach($syncedProducts as $syncedPro){
                     $existingProducts[$syncedPro->inventory_id] = $syncedPro->product_id;
                 }
-            }       
-            
+            }
+
             ?>
             <div class="mb-4">
                 <a href="<?php echo $modulelink ?>" class="btn btn-info">
@@ -3565,17 +3527,17 @@ class Controller{
                     margin-right: 8px;
                 }
             </style>
-            
-            
-            
+
+
+
             <?php
-            
-            
+
+
             if(empty($errors)){
                 ?>
-                
+
                 <script type="text/javascript">
-                    
+
                     jQuery(document).ready(function(){
 
                         // --- Product Search ---
@@ -3642,7 +3604,6 @@ class Controller{
 
                             btn.val('Saving...');
 
-
                             var url = jQuery(this).attr('action');
                             var data = jQuery(this).serialize();
 
@@ -3654,13 +3615,11 @@ class Controller{
                                 if(result.success == 1){
 
                                     swal({
-                                            title: "Success", 
-                                            text: "Setting saved successfully!", 
+                                            title: "Success",
+                                            text: "Setting saved successfully!",
                                             type: "success"
                                         }
                                     );
-
-
 
                                 }
                                 else{
@@ -3685,7 +3644,7 @@ class Controller{
                 <div class="alert alert-danger"><?php echo $errors[0]; ?></div>
                 <?php
             }
-            
+
         }
         catch (Exception $e){
             logActivity("ReliableSite: Error in {$e->getMessage()} ");
@@ -3693,12 +3652,12 @@ class Controller{
     }
 
     public function syncmanually($vars)
-    {   
+    {
         try{
             $LANG = $vars['_lang'];
             $modulelink = $vars['modulelink'];
-            $sync = isset($_REQUEST['sync']) ? $_REQUEST['sync'] : ''; 
-            
+            $sync = isset($_REQUEST['sync']) ? $_REQUEST['sync'] : '';
+
             $log = "";
             if($sync == 'yes'){
                 $inventorySyncProduct = rs_getInventorySyncProductObj();
@@ -3715,11 +3674,11 @@ class Controller{
             <div class="row">
                 <div class="col-lg-6">
                     <h2>ReliableSite Sync Product</h2>
-                </div> 
+                </div>
                 <div class="col-lg-6 text-right">
                     <a class="btn btn-primary" href="<?php echo $modulelink ?>&action=products"">Import Setting</a>
                     <a class="btn btn-primary" href="<?php echo $modulelink ?>&action=viewlogs">Logs</a>
-                </div>   
+                </div>
             </div>
             <div class="alert alert-warning">
                 <strong>Warning!</strong> Syncing may take 30 minutes or longer. Please, don't close or reload the page.
@@ -3735,7 +3694,7 @@ class Controller{
                         </tr>
                     <tbody>
                 </table>
-            </form>    
+            </form>
             <?php
             if(!empty($log)){
                 ?>
@@ -3749,15 +3708,15 @@ class Controller{
     }
 
     public function viewlogs($vars)
-    {   
+    {
         try{
             $LANG = $vars['_lang'];
             $modulelink = $vars['modulelink'];
 
             $logs = Capsule::table('mod_reliablesite_sync_logs')->orderBy('date', 'DESC')->get();
 
-           
-            
+
+
             ?>
             <p>
                 <a href="<?php echo $modulelink ?>" class="btn btn-info">
@@ -3768,14 +3727,14 @@ class Controller{
             <div class="row">
                 <div class="col-lg-6">
                     <h2>ReliableSite Sync Logs</h2>
-                </div> 
+                </div>
                 <div class="col-lg-6 text-right">
                     <a class="btn btn-primary" href="<?php echo $modulelink ?>&action=products"">Import Setting</a>
                     <a class="btn btn-primary" href="<?php echo $modulelink ?>&action=syncmanually">Manual Sync </a>
-                </div>   
+                </div>
             </div>
-            
-            
+
+
             <table class="datatable" width="100%">
                 <thead>
                     <tr>
@@ -3784,10 +3743,10 @@ class Controller{
                     </tr>
                 </thead>
                 <tbody>
-                <?php 
-                if(count($logs) > 0){   
+                <?php
+                if(count($logs) > 0){
                     foreach($logs as $log){
-                    ?>    
+                    ?>
                     <tr>
                         <td><?php echo date('Y-m-d H:i:s', $log->date) ?></td>
                         <td><input type="button" class="btn btn-default" value="Show Log" onclick="showLog(<?php echo $log->id ?>);" /></td>
@@ -3800,7 +3759,7 @@ class Controller{
                     }
                 }
                 else{
-                    ?>    
+                    ?>
                     <tr>
                         <td colspan="2" class="text-center">No logs found.</td>
                     </tr>
@@ -3814,12 +3773,12 @@ class Controller{
                     $('#log-' + id).toggle();
                 }
             </script>
-               
+
             <?php
         }
         catch (Exception $e){
             logActivity("ReliableSite: Error in {$e->getMessage()} ");
         }
     }
-    
-}   
+
+}

@@ -15,33 +15,32 @@ function rs_getInventorySyncProductObj(){
 }
 
 function rs_getAPIObj(){
-    
+
     $apiTokenResp = rs_getAPIToken();
-    
+
     $apiToken = $apiTokenResp['apiToken'];
     $errors = $apiTokenResp['errors'];
-    
+
     $apiObj = new reliableSiteAPI($apiToken);
-    
+
     $apiObj->setError($errors);
-    
+
     return $apiObj;
 }
 
 function rs_getAPIToken(){
     try{
-        
+
         $return = [
             'success' => true,
             'apiToken' => '',
             'errors' => []
         ];
-        
+
         $apiData = Capsule::table('tbladdonmodules')
             ->where('module', '=', 'rspanel')
-            ->whereIn('setting',['apiKey', 'apiToken', 'apiTokenValidity'])    
+            ->whereIn('setting',['apiKey', 'apiToken', 'apiTokenValidity'])
             ->get(['setting','value']);
-
 
         $apiKey = '';
         $apiToken = '';
@@ -62,7 +61,7 @@ function rs_getAPIToken(){
         $gmtTimeStamp = strtotime(gmdate("Y-m-d\TH:i:s\Z")); /*Get UTC/GMT time*/
 
         if($apiTokenExpiry < $gmtTimeStamp){
-            
+
             $url = 'https://dedicated-servers.reliablesite.dev/v2/Login/Token?ApiKey='.$apiKey;
             if(function_exists('curl_version')){
                 $ch = curl_init($url);
@@ -73,17 +72,17 @@ function rs_getAPIToken(){
 
                 //Execute the cURL request.
                 $curlResponse = curl_exec($ch);
-                
+
                 $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-                
+
                 $response = json_decode($curlResponse, true);
-            
-                
+
+
                 if(curl_error($ch)){
                     $error = "Error in curl calling: ".curl_error($ch);
                     $return['success'] = false;
                     $return['errors'][] = $error;
-                
+
                     logActivity("ReliableSite: Error in get API Token {$error}");
                     logModuleCall(
                         'ReliableSite',
@@ -98,22 +97,22 @@ function rs_getAPIToken(){
 
                         $apiToken = $response['message'];
                         $apiTokenExpiry = strtotime($response['tokenExpirationTimestamp']);
-    
+
                         Capsule::table('tbladdonmodules')
                             ->where('module', 'rspanel')
                             ->where('setting', 'apiToken')
                             ->update(['value' => $apiToken]);
-    
+
                         Capsule::table('tbladdonmodules')
                             ->where('module', 'rspanel')
                             ->where('setting', 'apiTokenValidity')
                             ->update(['value' => $apiTokenExpiry]);
                     }
                     else if($response['status'] == 400){
-                        
+
                         $return['success'] = false;
                         $return['errors'][] = "Invalid API Key";
-                        
+
                         logActivity("ReliableSite: Error in get API Token: Invalid API Key");
                         logModuleCall(
                             'ReliableSite',
@@ -123,10 +122,10 @@ function rs_getAPIToken(){
                         );
                     }
                     else{
-                        
+
                         $return['success'] = false;
                         $return['errors'][] = $response['message'];
-                        
+
                         logActivity("ReliableSite: Error in get API Token {$response['message']}");
                         logModuleCall(
                             'ReliableSite',
@@ -149,7 +148,7 @@ function rs_getAPIToken(){
                     $return['success'] = false;
                     $return['errors'][] = 'Can not parse curl response';
                 }
-                
+
             }
             else{
                 $return['success'] = false;
@@ -165,9 +164,9 @@ function rs_getAPIToken(){
             }
 
         }
-        
+
         $return['apiToken'] = $apiToken;
-        
+
         return $return;
     }
     catch (Exception $e){
@@ -178,33 +177,33 @@ function rs_getAPIToken(){
 function CidrToIpRange($ipv4, $gateway) {
     $ips = [];
     $cidr = explode('/', $ipv4);
-    
+
     if(count($cidr) == 2){
         $prefix = $cidr[1];
-        
+
         $ip_count = 1 << (32 - $prefix);
-        
-        $startRange = long2ip((ip2long($cidr[0])) & ((-1 << (32 - (int)$$prefix))));
+
+        $startRange = long2ip((ip2long($cidr[0])) & ((-1 << (32 - (int)$prefix))));
         $endRange = long2ip((ip2long($cidr[0])) + pow(2, (32 - (int)$prefix)) - 1);
-        
+
         $longStartRange = ip2long($startRange);
         $longEndRange = ip2long($endRange);
-        
+
         $start = ip2long($gateway);
-        
+
         for ($i = 1; $i < $ip_count; $i++) {
             $longIp = $start + $i;
             $ip = long2ip($longIp);
             if($longIp > $longStartRange &&  $longIp < $longEndRange){
-               $ips[] = $ip; 
+               $ips[] = $ip;
             }
-            
+
         }
     }
     else{
         $ips[] = $ipv4;
     }
-    
+
     return $ips;
 }
 
@@ -350,24 +349,24 @@ function rsgetTimeZoneList(){
         138 => [ "utc" => "UTC+13:00", "timezone" => "(UTC+13:00) Samoa"],
         139 => [ "utc" => "UTC+14:00", "timezone" => "(UTC+14:00) Kiritimati Island"]
     );
-    
+
     return $timeZones;
 }
 
 function rsSaveSettings($key, $value){
-    
+
     Capsule::connection()->table('mod_reliablesite_settings')->updateOrInsert(
-        array(               
+        array(
             'key' => $key,
         ),
-        array(               
+        array(
             'value' => $value,
             'created_at' => date('Y-m-d H:i:s'),
             'updated_at' => date('Y-m-d H:i:s')
         ),
 
-    ); 
-    
+    );
+
 }
 
 function rsGetSettings($key){
@@ -378,12 +377,8 @@ function rsGetSettings($key){
         ->first();
     if($record){
         $value = $record->value;
-    }    
+    }
 
-    return $value;    
-    
+    return $value;
+
 }
-
-
-
-
