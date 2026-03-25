@@ -3406,14 +3406,17 @@ class Controller{
                     </div>
                 </div>
 
-                <!-- Product Exclusions Section -->
+                <!-- Product Exclusions Section (accordion, closed by default) -->
                 <div class="row">
                     <div class="col-md-12">
                         <div class="panel panel-default">
-                            <div class="panel-heading">
-                                <h4 class="panel-title"><i class="fa fa-ban"></i> Product Exclusions</h4>
+                            <div class="panel-heading" style="cursor:pointer;" data-toggle="collapse" data-target="#productExclusionsBody">
+                                <h4 class="panel-title">
+                                    <i class="fa fa-ban"></i> Product Exclusions
+                                    <i class="fa fa-chevron-down pull-right" id="productExclusionsChevron"></i>
+                                </h4>
                             </div>
-                            <div class="panel-body">
+                            <div class="panel-body collapse" id="productExclusionsBody">
                                 <div class="table-toolbar mb-3">
                                     <div class="row">
                                         <div class="col-md-6">
@@ -3582,6 +3585,13 @@ class Controller{
                         }
 
                         updateStockSummary();
+
+                        // --- Accordion chevron toggle ---
+                        jQuery('#productExclusionsBody').on('show.bs.collapse', function() {
+                            jQuery('#productExclusionsChevron').removeClass('fa-chevron-down').addClass('fa-chevron-up');
+                        }).on('hide.bs.collapse', function() {
+                            jQuery('#productExclusionsChevron').removeClass('fa-chevron-up').addClass('fa-chevron-down');
+                        });
 
                         // --- Check All (only visible rows) ---
                         jQuery('#chkAllProduct').change(function() {
