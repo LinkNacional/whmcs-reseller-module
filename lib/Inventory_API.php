@@ -1,70 +1,172 @@
 <?php
 
-require_once __DIR__ . '/API/InventoryAutoload.php';
-
-
 class Inventory_API {
 
+    private const BASE_URL = 'https://inventory-widget.reliablesite.net';
+
+    // Profile group assignments
+    private const UNIVERSAL_GROUPS = [578, 579, 580, 618, 642, 643, 645, 654];
+    private const HARDWARE_GROUPS  = [576, 621, 626, 627, 631, 632, 649, 652];
+
+    private const PROFILE_GROUPS = [
+        'efi'      => [565, 622, 653, 655],
+        'standard' => [565, 622, 653, 651],
+        'storage'  => [577, 647],
+    ];
+
     /**
-     * 
+     * Fetch products from the JSON API. Returns null if data unchanged (hash match).
+     *
+     * @param bool $forceRefresh Skip hash comparison
+     * @return array|null Array of product objects, or null if unchanged
      * @throws Exception
      */
-    public static function getServers() {
-        $inventory = new InventoryServiceServers();
-        if ($inventory->ServersList()) {
-            $result = $inventory->getResult()->ServersListResult;
-            if ($result->Result_Code > 0) {
-                throw new Exception($result->Message);
-            }
-            return $result->ServerDetailsList->Server_Details;
+    public static function fetchProducts($forceRefresh = false) {
+        $manifest = self::httpGetJson(self::BASE_URL . '/full-latest.json');
+        $hash = $manifest['latest_hash'] ?? null;
+
+        if (!$hash) {
+            throw new \Exception('Invalid products manifest: missing latest_hash');
         }
+
+        if (!$forceRefresh) {
+            $storedHash = rsGetSettings('import_products_hash');
+            if ($storedHash === $hash) {
+                return null;
+            }
+        }
+
+        $products = self::httpGetJson(self::BASE_URL . '/full-' . $hash . '.json');
+
+        if (!is_array($products)) {
+            throw new \Exception('Invalid products data: expected array');
+        }
+
+        rsSaveSettings('import_products_hash', $hash);
+
+        return $products;
     }
 
     /**
-     * 
-     * @return InventoryStructAddonGroups_Details
-     */
-    public static function getAddonGroups($product_id) {
-        $inventory = new InventoryServiceAddon(new InventoryStructAddonsList());
-        if ($inventory->AddonGroupsList(new InventoryStructAddonGroupsList($product_id))) {
-            $result = $inventory->getResult()->AddonGroupsListResult;
-            if ($result->Result_Code > 0) {
-                throw new Exception($result->Message);
-            }
-            $addonGroups = $result->AddonGroupsDetailsList->AddonGroups_Details;
-            usort($addonGroups, array('Inventory_API', 'cmp'));
-            foreach ($addonGroups as &$group) {
-                $group->addons = self::getAddonsByGroup($group->Group_Id);
-            }
-            return $addonGroups;
-        }
-    }
-
-    protected static function cmp($a, $b) {
-        //return $a->Sort_Order > $b->Sort_Order;
-        if($a->Sort_Order == $b->Sort_Order){
-            return 0;
-        }
-        return ($a->Sort_Order < $b->Sort_Order) ? -1 : 1;
-    }
-
-    /**
-     * 
-     * @param int $groupId
-     * @return InventoryStructAddons_Details
+     * Fetch option groups from the JSON API. Returns null if data unchanged (hash match).
+     *
+     * @param bool $forceRefresh Skip hash comparison
+     * @return array|null Associative array keyed by group_id, or null if unchanged
      * @throws Exception
      */
-    protected static function getAddonsByGroup($groupId) {
-        $inventory = new InventoryServiceAddons();
-        if ($inventory->AddonsList(new InventoryStructAddonsList($groupId))) {
-            $result = $inventory->getResult()->AddonsListResult;
-            if ($result->Result_Code > 0) {
-                throw new Exception($result->Message);
-            }
-            $addons = $result->AddonsDetailsList->Addons_Details;
-            usort($addons, array('Inventory_API', 'cmp'));
-            return $addons;
+    public static function fetchOptions($forceRefresh = false) {
+        $manifest = self::httpGetJson(self::BASE_URL . '/full-options-latest.json');
+        $hash = $manifest['latest_hash'] ?? null;
+
+        if (!$hash) {
+            throw new \Exception('Invalid options manifest: missing latest_hash');
         }
+
+        if (!$forceRefresh) {
+            $storedHash = rsGetSettings('import_options_hash');
+            if ($storedHash === $hash) {
+                return null;
+            }
+        }
+
+        $options = self::httpGetJson(self::BASE_URL . '/full-options-' . $hash . '.json');
+
+        if (!is_array($options)) {
+            throw new \Exception('Invalid options data: expected object');
+        }
+
+        rsSaveSettings('import_options_hash', $hash);
+
+        return $options;
     }
 
+    /**
+     * Determine the product profile based on storage types.
+     *
+     * @param array $product Product data from API
+     * @return string 'efi', 'storage', or 'standard'
+     */
+    public static function getProductProfile(array $product) {
+        $storage = $product['storage'] ?? [];
+
+        if (empty($storage)) {
+            return 'standard';
+        }
+
+        foreach ($storage as $disk) {
+            $type = $disk['type'] ?? '';
+            if (strcasecmp($type, 'NVMe') === 0) {
+                return 'efi';
+            }
+        }
+
+        $allHDD = true;
+        foreach ($storage as $disk) {
+            $type = $disk['type'] ?? '';
+            if (strcasecmp($type, 'HDD') !== 0) {
+                $allHDD = false;
+                break;
+            }
+        }
+
+        return $allHDD ? 'storage' : 'standard';
+    }
+
+    /**
+     * Get the option group IDs applicable to a given profile and product.
+     *
+     * Build-to-order products (empty ram capacity) get hardware upgrade groups.
+     * Pre-configured products (ram capacity set) only get universal + profile groups.
+     *
+     * @param string $profile 'efi', 'standard', or 'storage'
+     * @param array  $product Product data from API
+     * @return array Array of integer group IDs
+     */
+    public static function getGroupsForProfile($profile, array $product = []) {
+        $profileSpecific = self::PROFILE_GROUPS[$profile] ?? self::PROFILE_GROUPS['standard'];
+        $groups = array_merge(self::UNIVERSAL_GROUPS, $profileSpecific);
+
+        // Only include hardware upgrade groups for build-to-order products
+        $ramCapacity = trim($product['ram']['capacity'] ?? '');
+        if ($ramCapacity === '') {
+            $groups = array_merge($groups, self::HARDWARE_GROUPS);
+        }
+
+        return $groups;
+    }
+
+    /**
+     * Perform an HTTP GET and decode the JSON response.
+     *
+     * @param string $url
+     * @return array
+     * @throws Exception
+     */
+    private static function httpGetJson($url) {
+        $context = stream_context_create([
+            'http' => [
+                'method' => 'GET',
+                'timeout' => 30,
+                'header' => "Accept: application/json\r\n",
+            ],
+            'ssl' => [
+                'verify_peer' => true,
+                'verify_peer_name' => true,
+            ],
+        ]);
+
+        $response = @file_get_contents($url, false, $context);
+
+        if ($response === false) {
+            throw new \Exception('HTTP request failed: ' . $url);
+        }
+
+        $data = json_decode($response, true);
+
+        if (json_last_error() !== JSON_ERROR_NONE) {
+            throw new \Exception('JSON decode error: ' . json_last_error_msg());
+        }
+
+        return $data;
+    }
 }

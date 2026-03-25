@@ -63,7 +63,7 @@ function rspanel_config()
         'description' => 'Reseller module to manage ReliableSite dedicated servers.',
         'author' => 'ReliableSite.Net LLC',
         'language' => 'english',
-        'version' => '4.0',
+        'version' => '5.0',
         'fields' => [
             'apiKey' => [
                 'FriendlyName' => 'API Key',
@@ -795,6 +795,32 @@ function rspanel_sidebar($vars)
 function rspanel_clientarea($vars)
 {
     $action = isset($_REQUEST['action']) ? $_REQUEST['action'] : '';
+
+    // Public widget redirect — maps API product ID to WHMCS cart URL
+    if ($action === 'widget') {
+        $apiProductId = isset($_REQUEST['id']) ? (int)$_REQUEST['id'] : 0;
+        if ($apiProductId > 0) {
+            $mapping = Capsule::table('mod_reliablesite_sync')
+                ->where('inventory_id', $apiProductId)
+                ->first();
+            if ($mapping) {
+                $whmcsProductId = $mapping->product_id;
+                header('Location: cart.php?a=add&pid=' . $whmcsProductId);
+                exit;
+            }
+        }
+        // Invalid or missing ID — show error page
+        return array(
+            'pagetitle' => 'Product Not Found',
+            'breadcrumb' => array(),
+            'templatefile' => 'noaccess',
+            'requirelogin' => false,
+            'vars' => array(
+                'error' => 'The requested product was not found.',
+            ),
+        );
+    }
+
     $serviceId = (isset($_REQUEST['sid']) ? $_REQUEST['sid'] : 0);
     
     $hasAccess = rspanel_hasUserAccess($serviceId);

@@ -3296,8 +3296,7 @@ class Controller{
             }
             
             /*get all products*/
-            $inventoryAPIObject = rs_getInventoryAPIObj();
-            $apiProducts = $inventoryAPIObject::getServers();
+            $apiProducts = \Inventory_API::fetchProducts(true);
 
             /*get existing products*/
             $syncedProducts = Capsule::table("mod_reliablesite_sync")
@@ -3462,10 +3461,11 @@ class Controller{
                                             </div>
                                         </div>
                                         <div class="col-md-6 text-right">
-                                            <label class="checkbox-inline mr-3">
-                                                <input type="checkbox" id="filterInStock">
-                                                <span class="text-success">In Stock Only</span>
-                                            </label>
+                                            <div class="btn-group btn-group-sm" id="stockFilterGroup">
+                                                <button type="button" class="btn btn-default active" data-filter="all">All</button>
+                                                <button type="button" class="btn btn-default" data-filter="instock">In Stock</button>
+                                                <button type="button" class="btn btn-default" data-filter="outofstock">Out of Stock</button>
+                                            </div>
                                             <span id="stockSummary" class="text-muted"></span>
                                         </div>
                                     </div>
@@ -3486,22 +3486,22 @@ class Controller{
                                             <?php
                                             $no = 1;
                                             foreach($apiProducts as $key => $apiProduct):
-                                                $stockVal = (int)$apiProduct->Stock;
-                                                $stockClass = $stockVal > 0 ? 'text-success' : 'text-muted';
+                                                $stockVal = (int)($apiProduct['stock'] ?? 0);
                                                 $stockBadge = $stockVal > 0 ? 'badge-success' : 'badge-default';
+                                                $productId = $apiProduct['product_id'];
                                                 ?>
                                                 <tr data-stock="<?php echo $stockVal; ?>">
                                                     <td class="text-center">
-                                                        <input type="checkbox" class="chkProduct" name="import_excluded_products[]" value="<?php echo $apiProduct->Product_Id; ?>" <?php echo (in_array($apiProduct->Product_Id, $excludedProducts)) ? 'checked' : ''; ?>>
+                                                        <input type="checkbox" class="chkProduct" name="import_excluded_products[]" value="<?php echo $productId; ?>" <?php echo (in_array($productId, $excludedProducts)) ? 'checked' : ''; ?>>
                                                     </td>
                                                     <td><?php echo $no; ?></td>
                                                     <td>
-                                                        <?php if(isset($existingProducts[$apiProduct->Product_Id])): ?>
-                                                            <a target="_blank" href="configproducts.php?action=edit&id=<?php echo $existingProducts[$apiProduct->Product_Id]; ?>">
-                                                                <i class="fa fa-external-link text-muted mr-1"></i><?php echo $apiProduct->Description; ?>
+                                                        <?php if(isset($existingProducts[$productId])): ?>
+                                                            <a target="_blank" href="configproducts.php?action=edit&id=<?php echo $existingProducts[$productId]; ?>">
+                                                                <i class="fa fa-external-link text-muted mr-1"></i><?php echo htmlspecialchars($apiProduct['description']); ?>
                                                             </a>
                                                         <?php else: ?>
-                                                            <?php echo $apiProduct->Description; ?>
+                                                            <?php echo htmlspecialchars($apiProduct['description']); ?>
                                                         <?php endif; ?>
                                                     </td>
                                                     <td class="text-center">
@@ -3578,48 +3578,46 @@ class Controller{
                     
                     jQuery(document).ready(function(){
 
-                        // --- In Stock Filter ---
                         // --- Product Search ---
                         jQuery('#productSearch').on('keyup', function() {
-                            var searchText = jQuery(this).val().toLowerCase();
-                            jQuery('#productTable tbody tr').each(function() {
-                                var rowText = jQuery(this).text().toLowerCase();
-                                jQuery(this).toggle(rowText.indexOf(searchText) !== -1);
-                            });
-                            updateStockSummary();
+                            applyFilters();
                         });
 
-                        // --- Stock Filter & Summary ---
+                        // --- 3-State Stock Filter ---
+                        var currentStockFilter = 'all';
+
+                        jQuery('#stockFilterGroup button').click(function() {
+                            jQuery('#stockFilterGroup button').removeClass('active');
+                            jQuery(this).addClass('active');
+                            currentStockFilter = jQuery(this).data('filter');
+                            applyFilters();
+                        });
+
                         function updateStockSummary() {
                             var allRows = jQuery('#productTable tbody tr');
-                            var visibleRows = jQuery('#productTable tbody tr:visible');
                             var total = allRows.length;
                             var inStock = allRows.filter(function() {
                                 return parseInt(jQuery(this).data('stock')) > 0;
                             }).length;
-                            var showingInStock = jQuery('#filterInStock').is(':checked');
-                            var text = showingInStock
-                                ? (inStock + ' of ' + total + ' products in stock (showing in-stock only)')
-                                : (inStock + ' of ' + total + ' products in stock');
-                            jQuery('#stockSummary').text(text);
+                            var filterLabel = '';
+                            if (currentStockFilter === 'instock') filterLabel = ' (showing in-stock only)';
+                            else if (currentStockFilter === 'outofstock') filterLabel = ' (showing out-of-stock only)';
+                            jQuery('#stockSummary').text(inStock + ' of ' + total + ' products in stock' + filterLabel);
                         }
 
-                        function applyStockFilter() {
-                            var filterOn = jQuery('#filterInStock').is(':checked');
+                        function applyFilters() {
                             var searchText = jQuery('#productSearch').val().toLowerCase();
                             jQuery('#productTable tbody tr').each(function() {
                                 var stock = parseInt(jQuery(this).data('stock'));
                                 var rowText = jQuery(this).text().toLowerCase();
                                 var matchesSearch = rowText.indexOf(searchText) !== -1;
-                                var matchesStock = !filterOn || stock > 0;
+                                var matchesStock = true;
+                                if (currentStockFilter === 'instock') matchesStock = stock > 0;
+                                else if (currentStockFilter === 'outofstock') matchesStock = stock === 0;
                                 jQuery(this).toggle(matchesSearch && matchesStock);
                             });
                             updateStockSummary();
                         }
-
-                        jQuery('#filterInStock').change(function() {
-                            applyStockFilter();
-                        });
 
                         updateStockSummary();
 
@@ -3629,7 +3627,7 @@ class Controller{
                         });
 
                         // --- Re-check all when filter changes ---
-                        jQuery('#filterInStock, #productSearch').change(function() {
+                        jQuery('#productSearch').on('keyup change', function() {
                             var anyUnchecked = jQuery('#productTable tbody tr:visible .chkProduct:not(:checked)').length > 0;
                             jQuery('#chkAllProduct').prop('checked', !anyUnchecked);
                             jQuery('#chkAllProduct').prop('indeterminate', anyUnchecked && jQuery('#productTable tbody tr:visible .chkProduct:checked').length > 0);

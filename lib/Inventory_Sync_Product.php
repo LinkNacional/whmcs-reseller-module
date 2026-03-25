@@ -7,6 +7,12 @@ class Inventory_Sync_Product{
     
     private $dbQueriesCount = 0;
 
+    /** @var array|null Cached products data from API (persists across syncs within same process) */
+    private static $cachedProducts = null;
+
+    /** @var array|null Cached options data from API */
+    private static $cachedOptions = null;
+
     private function clearDB() {
         try{
 
@@ -24,7 +30,7 @@ class Inventory_Sync_Product{
             ->delete();
             $this->dbQueriesCount++;
 
-            /* clear product table */
+            /* clear addon table */
             Capsule::table('mod_reliablesite_sync_addons')
             ->leftJoin('tblproducts', 'tblproducts.id', '=', 'mod_reliablesite_sync_addons.whmcs_product_id')
             ->whereNull('tblproducts.id')
@@ -146,8 +152,37 @@ class Inventory_Sync_Product{
 
                 $this->clearDB();
 
-                $inventoryAPIObject = rs_getInventoryAPIObj();
-                $servers = $inventoryAPIObject::getServers();
+                // Fetch products from JSON API (returns null if hash unchanged)
+                $forceRefresh = $manual;
+                $products = Inventory_API::fetchProducts($forceRefresh);
+                if ($products === null) {
+                    // Hash unchanged — use cached data if available, otherwise force refresh
+                    if (self::$cachedProducts !== null) {
+                        $products = self::$cachedProducts;
+                        $this->addLog('Products data unchanged, using cached data.');
+                    } else {
+                        $products = Inventory_API::fetchProducts(true);
+                        $this->addLog('Products data fetched (first run).');
+                    }
+                } else {
+                    $this->addLog('Products data fetched (' . count($products) . ' products).');
+                }
+                self::$cachedProducts = $products;
+
+                // Fetch options from JSON API (called ONCE, not per-product)
+                $optionsData = Inventory_API::fetchOptions($forceRefresh);
+                if ($optionsData === null) {
+                    if (self::$cachedOptions !== null) {
+                        $optionsData = self::$cachedOptions;
+                        $this->addLog('Options data unchanged, using cached data.');
+                    } else {
+                        $optionsData = Inventory_API::fetchOptions(true);
+                        $this->addLog('Options data fetched (first run).');
+                    }
+                } else {
+                    $this->addLog('Options data fetched (' . count($optionsData) . ' option groups).');
+                }
+                self::$cachedOptions = $optionsData;
 
                 $createdCount = $updatedCount = 0;
 
@@ -164,21 +199,23 @@ class Inventory_Sync_Product{
 
                 
 
-                foreach ($servers as $server) {
+                foreach ($products as $product) {
                     set_time_limit(0);
-                    if (!in_array($server->Product_Id, $import_excluded_products)) {
-                       
-                        if(isset($existingProducts[$server->Product_Id])) {
-                            $whmcsProductId = $existingProducts[$server->Product_Id]['whmcsProductId'];
-                            $configoptions_group_id = $existingProducts[$server->Product_Id]['whmcsProductId'];
+                    $productId = $product['product_id'];
 
-                            $this->updateProduct($whmcsProductId, $server, $currencyIdsWithBaseRates, $import_profit_margin);
+                    if (!in_array($productId, $import_excluded_products)) {
+                       
+                        if(isset($existingProducts[$productId])) {
+                            $whmcsProductId = $existingProducts[$productId]['whmcsProductId'];
+                            $configoptions_group_id = $existingProducts[$productId]['configoptions_group_id'];
+
+                            $this->updateProduct($whmcsProductId, $product, $currencyIdsWithBaseRates, $import_profit_margin);
                             $this->addLog('Updated product #' . $whmcsProductId);
                             $updatedCount++;
                         } 
                         else {
-                            $whmcsProductId = $this->createProduct($server, $import_package_group, $currencyIdsWithBaseRates, $import_profit_margin);
-                            $this->addLog('Created new product #' . $whmcsProductId . '(' . $server->Description . ')');
+                            $whmcsProductId = $this->createProduct($product, $import_package_group, $currencyIdsWithBaseRates, $import_profit_margin);
+                            $this->addLog('Created new product #' . $whmcsProductId . ' (' . $product['description'] . ')');
                             $createdCount++;
 
                             $configoptions_group_data = Capsule::table('mod_reliablesite_sync')->where('product_id', $whmcsProductId)->first('configoptions_group_id');
@@ -187,7 +224,8 @@ class Inventory_Sync_Product{
                           
                         }
 
-                        $this->syncAddons($server->Product_Id, $whmcsProductId, $configoptions_group_id, $import_config_style, $currencyIdsWithBaseRates, $import_profit_margin);
+                        $profile = Inventory_API::getProductProfile($product);
+                        $this->syncAddons($productId, $whmcsProductId, $configoptions_group_id, $import_config_style, $currencyIdsWithBaseRates, $import_profit_margin, $optionsData, $profile, $product);
 
                         $this->addLog('');
                     }
@@ -210,11 +248,6 @@ class Inventory_Sync_Product{
             return $logText;
 
         } 
-        catch (\SoapFault $e) {
-            $this->addLog('Error occurred. Please try to restart sync. If error persists contact Reliablesite with following information: API is unavailable. ' . $e->getMessage());
-            $logText = $this->saveLog();
-            return $logText;
-        } 
         catch (\Exception $e) {
             $this->addLog('Error occurred. Please contact Reliablesite with following information. Code: ' . $e->getCode() . 
                     '. File: ' . $e->getFile() . 
@@ -226,12 +259,13 @@ class Inventory_Sync_Product{
         }
     }
 
-    protected function syncAddons($productId, $whmcsProductId, $configoptions_group_id, $config_style, $currencyIdsWithBaseRates, $import_profit_margin){
+    protected function syncAddons($productId, $whmcsProductId, $configoptions_group_id, $config_style, $currencyIdsWithBaseRates, $import_profit_margin, $optionsData, $profile, $product){
 
-        $inventoryAPIObject = rs_getInventoryAPIObj();
-        //$this->addLog('Sent Addon group API Call');
-        $addonGroups = $inventoryAPIObject::getAddonGroups($productId);
-        //$this->addLog('Received Addon group API Response');
+        // Determine which groups apply to this product's profile
+        $profileGroupIds = Inventory_API::getGroupsForProfile($profile, $product);
+        // Only sync groups that actually exist in the API data
+        $applicableGroupIds = array_intersect($profileGroupIds, array_map('intval', array_keys($optionsData)));
+
         $existingAddonGroups = [];
         
         $addonsGroupData = Capsule::table('mod_reliablesite_sync_addongroups')              
@@ -242,56 +276,112 @@ class Inventory_Sync_Product{
         foreach($addonsGroupData as $data){
             $existingAddonGroups[$data->addon_group_id] = $data->configoption_id;
         }
+
+        // Load all existing addon sub-option mappings for this product once
+        $addonData = Capsule::table('mod_reliablesite_sync_addons')              
+            ->where('whmcs_product_id', $whmcsProductId)
+            ->get();
+        $this->dbQueriesCount++;
+
+        $existingAddons = [];
+        foreach($addonData as $data){
+            $existingAddons[$data->inventory_addon_id] = $data->configoptionsub_id;
+        }
         
-        foreach ($addonGroups as $group) {
+        foreach ($applicableGroupIds as $groupId) {
+            $group = $optionsData[(string)$groupId];
             
-            //$configOptionId = $this->getConfigOption($group->Group_Id, $whmcsProductId);
-            
-            if(!isset($existingAddonGroups[$group->Group_Id])){
-                $configOptionId = $this->createConfigOption($group, $whmcsProductId, $configoptions_group_id, $config_style);
+            if(!isset($existingAddonGroups[$groupId])){
+                $configOptionId = $this->createConfigOption($group, $groupId, $whmcsProductId, $configoptions_group_id, $config_style);
             } 
             else{
-                $configOptionId = $existingAddonGroups[$group->Group_Id];
+                $configOptionId = $existingAddonGroups[$groupId];
                 $this->updateConfigOption($configOptionId, $group, $config_style);
             }
 
-            $addonData = Capsule::table('mod_reliablesite_sync_addons')              
-                ->where('whmcs_product_id', $whmcsProductId)
-                ->get();
-            $this->dbQueriesCount++;       
+            $options = $group['options'] ?? [];
+            usort($options, function($a, $b) {
+                return ($a['sort_order'] ?? 0) <=> ($b['sort_order'] ?? 0);
+            });
 
-            $existingAddons = [];
-            foreach($addonData as $data){
-                $existingAddons[$data->inventory_addon_id] = $data->configoptionsub_id;
-            }
+            foreach ($options as $addon) {
+                $addonId = $addon['addon_id'];
 
-            foreach ($group->addons as $addon) {
-
-                if (!isset($existingAddons[$addon->Addon_Id])) {
-                    $configOptionSubId = $this->createCOsub($addon, $configOptionId, $whmcsProductId, $currencyIdsWithBaseRates, $import_profit_margin);
+                if (!isset($existingAddons[$addonId])) {
+                    $this->createCOsub($addon, $configOptionId, $whmcsProductId, $currencyIdsWithBaseRates, $import_profit_margin);
                 } 
                 else {
-                    $configOptionSubId = $existingAddons[$addon->Addon_Id];
+                    $configOptionSubId = $existingAddons[$addonId];
                     $this->updateConfigOptionSub($configOptionSubId, $addon, $currencyIdsWithBaseRates, $import_profit_margin);
                 }
                 
             }
         }
+
+        // Remove config option groups that no longer apply to this product
+        $staleGroupIds = array_diff(array_keys($existingAddonGroups), $applicableGroupIds);
+
+        foreach ($staleGroupIds as $staleGroupId) {
+            $staleConfigOptionId = $existingAddonGroups[$staleGroupId];
+
+            // Get all sub-option IDs for this config option
+            $subOptionIds = Capsule::table('tblproductconfigoptionssub')
+                ->where('configid', $staleConfigOptionId)
+                ->pluck('id')->toArray();
+            $this->dbQueriesCount++;
+
+            if (!empty($subOptionIds)) {
+                // Delete pricing rows for all sub-options
+                Capsule::table('tblpricing')
+                    ->where('type', 'configoptions')
+                    ->whereIn('relid', $subOptionIds)
+                    ->delete();
+                $this->dbQueriesCount++;
+
+                // Delete sub-options from WHMCS
+                Capsule::table('tblproductconfigoptionssub')
+                    ->where('configid', $staleConfigOptionId)
+                    ->delete();
+                $this->dbQueriesCount++;
+
+                // Delete sub-option tracking rows
+                Capsule::table('mod_reliablesite_sync_addons')
+                    ->where('whmcs_product_id', $whmcsProductId)
+                    ->whereIn('configoptionsub_id', $subOptionIds)
+                    ->delete();
+                $this->dbQueriesCount++;
+            }
+
+            // Delete the config option itself
+            Capsule::table('tblproductconfigoptions')
+                ->where('id', $staleConfigOptionId)
+                ->delete();
+            $this->dbQueriesCount++;
+
+            // Delete group tracking row
+            Capsule::table('mod_reliablesite_sync_addongroups')
+                ->where('whmcs_product_id', $whmcsProductId)
+                ->where('addon_group_id', $staleGroupId)
+                ->delete();
+            $this->dbQueriesCount++;
+
+            $this->addLog('Removed stale config option group #' . $staleGroupId . ' (option #' . $staleConfigOptionId . ') from product #' . $whmcsProductId);
+        }
     }
 
     protected function updateConfigOption($id, $group, $config_style){
         Capsule::table('tblproductconfigoptions')->where('id', $id)->update(array(
-            'optionname' => $group->Description,
-            'order' => $group->Sort_Order,
-            'optiontype' => ($config_style == 'dropdown') ? 1 : 2, //Dropdown
+            'optionname' => $group['description'],
+            'order' => $group['sort_order'] ?? 0,
+            'optiontype' => ($config_style == 'dropdown') ? 1 : 2,
         ));
         $this->dbQueriesCount++;
     }
 
     protected function updateConfigOptionSub($id, $addon, $currencyIdsWithBaseRates, $import_profit_margin) {
-        $coSubId = Capsule::table('tblproductconfigoptionssub')->where('id', $id)->update(array(
-            'optionname' => $addon->AddonDescription,
-            'sortorder' => $addon->Sort_Order
+        Capsule::table('tblproductconfigoptionssub')->where('id', $id)->update(array(
+            'optionname' => $addon['description'],
+            'sortorder' => $addon['sort_order'] ?? 0
         ));
         $this->dbQueriesCount++;
 
@@ -302,27 +392,13 @@ class Inventory_Sync_Product{
 
         $this->dbQueriesCount++;
 
+        $pricing = $addon['pricing'] ?? [];
+        $setupFees = $addon['setup_fees'] ?? [];
         
         foreach($currencyIdsWithBaseRates as $currencyId => $baseExchangeRate){
-            $tblData = [
-                'msetupfee' => $this->setupPrice($addon->Setup_1_Month, $import_profit_margin, $baseExchangeRate),
-                'qsetupfee' => $this->setupPrice($addon->Setup_3_Month, $import_profit_margin, $baseExchangeRate),
-                'ssetupfee' => $this->setupPrice($addon->Setup_6_Month, $import_profit_margin, $baseExchangeRate),
-                'asetupfee' => $this->setupPrice($addon->Setup_12_Month, $import_profit_margin, $baseExchangeRate),
-                'bsetupfee' => $this->setupPrice($addon->Setup_24_Month, $import_profit_margin, $baseExchangeRate),
-                'tsetupfee' => $this->setupPrice($addon->Setup_36_Month, $import_profit_margin, $baseExchangeRate),
-                'monthly' => $this->setupPrice($addon->Recurring_1_Month, $import_profit_margin, $baseExchangeRate),
-                'quarterly' => $this->setupPrice($addon->Recurring_3_Month, $import_profit_margin, $baseExchangeRate),
-                'semiannually' => $this->setupPrice($addon->Recurring_6_Month, $import_profit_margin, $baseExchangeRate),
-                'annually' => $this->setupPrice($addon->Recurring_12_Month, $import_profit_margin, $baseExchangeRate),
-                'biennially' => $this->setupPrice($addon->Recurring_24_Month, $import_profit_margin, $baseExchangeRate),
-                'triennially' => $this->setupPrice($addon->Recurring_36_Month, $import_profit_margin, $baseExchangeRate)
-            ];
-
+            $tblData = $this->buildAddonPricingData($pricing, $setupFees, $import_profit_margin, $baseExchangeRate);
 
             if(in_array($currencyId, $existingPricing)){
-                //update
-
                 Capsule::table('tblpricing')
                     ->where('type', 'configoptions')
                     ->where('relid', $id)
@@ -332,7 +408,6 @@ class Inventory_Sync_Product{
                 $this->dbQueriesCount++;
             }
             else{
-                
                 $tblData['type'] = 'configoptions';
                 $tblData['currency'] = $currencyId;
                 $tblData['relid'] = $id;
@@ -345,112 +420,88 @@ class Inventory_Sync_Product{
         }
     }
 
-    protected function createCOsub(InventoryStructAddons_Details $addon, $option_id, $whmcsProductId, $currencyIdsWithBaseRates, $import_profit_margin) {
+    protected function createCOsub($addon, $option_id, $whmcsProductId, $currencyIdsWithBaseRates, $import_profit_margin) {
         $coSubId = Capsule::table('tblproductconfigoptionssub')->insertGetId(array(
             'configid' => $option_id,
-            'optionname' => $addon->AddonDescription,
-            'sortorder' => $addon->Sort_Order
+            'optionname' => $addon['description'],
+            'sortorder' => $addon['sort_order'] ?? 0
         ));
         $this->dbQueriesCount++;
 
         Capsule::table('mod_reliablesite_sync_addons')->insertGetId(array(
-            'inventory_addon_id' => $addon->Addon_Id,
+            'inventory_addon_id' => $addon['addon_id'],
             'configoptionsub_id' => $coSubId,
             'whmcs_product_id' => $whmcsProductId
         ));
         $this->dbQueriesCount++;
 
-        foreach($currencyIdsWithBaseRates as $currencyId => $baseExchangeRate){
+        $pricing = $addon['pricing'] ?? [];
+        $setupFees = $addon['setup_fees'] ?? [];
 
-            Capsule::table('tblpricing')->insert(array(
-                'type' => 'configoptions',
-                'currency' => $currencyId,
-                'relid' => $coSubId,
-                'msetupfee' => $this->setupPrice($addon->Setup_1_Month, $import_profit_margin, $baseExchangeRate),
-                'qsetupfee' => $this->setupPrice($addon->Setup_3_Month, $import_profit_margin, $baseExchangeRate),
-                'ssetupfee' => $this->setupPrice($addon->Setup_6_Month, $import_profit_margin, $baseExchangeRate),
-                'asetupfee' => $this->setupPrice($addon->Setup_12_Month, $import_profit_margin, $baseExchangeRate),
-                'bsetupfee' => $this->setupPrice($addon->Setup_24_Month, $import_profit_margin, $baseExchangeRate),
-                'tsetupfee' => $this->setupPrice($addon->Setup_36_Month, $import_profit_margin, $baseExchangeRate),
-                'monthly' => $this->setupPrice($addon->Recurring_1_Month, $import_profit_margin, $baseExchangeRate),
-                'quarterly' => $this->setupPrice($addon->Recurring_3_Month, $import_profit_margin, $baseExchangeRate),
-                'semiannually' => $this->setupPrice($addon->Recurring_6_Month, $import_profit_margin, $baseExchangeRate),
-                'annually' => $this->setupPrice($addon->Recurring_12_Month, $import_profit_margin, $baseExchangeRate),
-                'biennially' => $this->setupPrice($addon->Recurring_24_Month, $import_profit_margin, $baseExchangeRate),
-                'triennially' => $this->setupPrice($addon->Recurring_36_Month, $import_profit_margin, $baseExchangeRate)
-            ));
+        foreach($currencyIdsWithBaseRates as $currencyId => $baseExchangeRate){
+            $tblData = $this->buildAddonPricingData($pricing, $setupFees, $import_profit_margin, $baseExchangeRate);
+            $tblData['type'] = 'configoptions';
+            $tblData['currency'] = $currencyId;
+            $tblData['relid'] = $coSubId;
+
+            Capsule::table('tblpricing')->insert($tblData);
         }
 
         $this->dbQueriesCount++;
 
-        $this->addLog('Created new Config sub option #' . $coSubId . '(' . $addon->AddonDescription . ')');
+        $this->addLog('Created new Config sub option #' . $coSubId . ' (' . $addon['description'] . ')');
 
         return $coSubId;
     }
 
-    protected function createConfigOption(InventoryStructAddonGroups_Details $group, $whmcsProductId, $configoptions_group_id, $config_style) {
+    protected function createConfigOption($group, $groupId, $whmcsProductId, $configoptions_group_id, $config_style) {
 
         $configOptionId = Capsule::table('tblproductconfigoptions')->insertGetId(array(
             'gid' => $configoptions_group_id,
-            'optionname' => $group->Description,
-            'optiontype' => ($config_style == 'dropdown') ? 1 : 2, //Dropdown
-            'order' => $group->Sort_Order
+            'optionname' => $group['description'],
+            'optiontype' => ($config_style == 'dropdown') ? 1 : 2,
+            'order' => $group['sort_order'] ?? 0
         ));
         $this->dbQueriesCount++;
 
         Capsule::table('mod_reliablesite_sync_addongroups')->insert(array(
-            'addon_group_id' => $group->Group_Id,
+            'addon_group_id' => $groupId,
             'configoption_id' => $configOptionId,
             'whmcs_product_id' => $whmcsProductId
         ));
         $this->dbQueriesCount++;
 
-        $this->addLog('Created new Config option #' . $configOptionId . '(' . $group->Description . ')');
+        $this->addLog('Created new Config option #' . $configOptionId . ' (' . $group['description'] . ')');
 
         return $configOptionId;
     }
 
-    protected function createProduct($server, $import_package_group, $currencyIdsWithBaseRates, $import_profit_margin) {
-        
-        
+    protected function createProduct($product, $import_package_group, $currencyIdsWithBaseRates, $import_profit_margin) {
         
         $product_id = Capsule::table('tblproducts')->insertGetId(array(
             'type' => 'server',
             'gid' => $import_package_group,
-            'name' => $server->Description,
-            'description' => $server->Detail,
+            'name' => $product['description'],
+            'description' => $this->buildDescription($product),
             'hidden' => 0,
             'showdomainoptions' => 0,
-            'welcomeemail' => 17, //Dedicated/VPS Server Welcome Email
+            'welcomeemail' => 17,
             'stockcontrol' => 1,
-            'qty' => $server->Stock,
+            'qty' => $product['stock'] ?? 0,
             'paytype' => 'recurring',
             'servertype' => 'autorelease',
             'created_at' => date('Y-m-d H:i:s'),
             'updated_at' => date('Y-m-d H:i:s'),
         ));
-
         $this->dbQueriesCount++;
 
         foreach($currencyIdsWithBaseRates as $currencyId => $baseExchangeRate){
+            $tblData = $this->buildProductPricingData($product, $import_profit_margin, $baseExchangeRate);
+            $tblData['type'] = 'product';
+            $tblData['currency'] = $currencyId;
+            $tblData['relid'] = $product_id;
             
-            Capsule::table('tblpricing')->insert(array(
-                'type' => 'product',
-                'currency' => $currencyId,
-                'relid' => $product_id,
-                'msetupfee' => $this->setupPrice($server->Setup_1_Month, $import_profit_margin, $baseExchangeRate),
-                'qsetupfee' => $this->setupPrice($server->Setup_3_Month, $import_profit_margin, $baseExchangeRate),
-                'ssetupfee' => $this->setupPrice($server->Setup_6_Month, $import_profit_margin, $baseExchangeRate),
-                'asetupfee' => $this->setupPrice($server->Setup_12_Month, $import_profit_margin, $baseExchangeRate),
-                'bsetupfee' => $this->setupPrice($server->Setup_24_Month, $import_profit_margin, $baseExchangeRate),
-                'tsetupfee' => $this->setupPrice($server->Setup_36_Month, $import_profit_margin, $baseExchangeRate),
-                'monthly' => $this->setupPrice($server->Recurring_1_Month, $import_profit_margin, $baseExchangeRate),
-                'quarterly' => $this->setupPrice($server->Recurring_3_Month, $import_profit_margin, $baseExchangeRate),
-                'semiannually' => $this->setupPrice($server->Recurring_6_Month, $import_profit_margin, $baseExchangeRate),
-                'annually' => $this->setupPrice($server->Recurring_12_Month, $import_profit_margin, $baseExchangeRate),
-                'biennially' => $this->setupPrice($server->Recurring_24_Month, $import_profit_margin, $baseExchangeRate),
-                'triennially' => $this->setupPrice($server->Recurring_36_Month, $import_profit_margin, $baseExchangeRate)
-            ));
+            Capsule::table('tblpricing')->insert($tblData);
             
             $this->dbQueriesCount++;
         }
@@ -465,7 +516,7 @@ class Inventory_Sync_Product{
         $this->dbQueriesCount++;
 
         Capsule::table('mod_reliablesite_sync')->insert(array(
-            'inventory_id' => $server->Product_Id,
+            'inventory_id' => $product['product_id'],
             'product_id' => $product_id,
             'configoptions_group_id' => $configOptionGroupId,
             'last_sync' => time()
@@ -475,12 +526,11 @@ class Inventory_Sync_Product{
         return $product_id;
     }
 
-    protected function updateProduct($product_id, InventoryStructServer_Details $server, $currencyIdsWithBaseRates, $import_profit_margin) {
+    protected function updateProduct($product_id, $product, $currencyIdsWithBaseRates, $import_profit_margin) {
         
         Capsule::table('tblproducts')->where('id', $product_id)->update(array(
-            'qty' => $server->Stock
+            'qty' => $product['stock'] ?? 0,
         ));
-
         $this->dbQueriesCount++;
 
         
@@ -493,36 +543,18 @@ class Inventory_Sync_Product{
 
        foreach($currencyIdsWithBaseRates as $currencyId => $baseExchangeRate){
 
-            $tblData = [
-                'msetupfee' => $this->setupPrice($server->Setup_1_Month, $import_profit_margin, $baseExchangeRate),
-                'qsetupfee' => $this->setupPrice($server->Setup_3_Month, $import_profit_margin, $baseExchangeRate),
-                'ssetupfee' => $this->setupPrice($server->Setup_6_Month, $import_profit_margin, $baseExchangeRate),
-                'asetupfee' => $this->setupPrice($server->Setup_12_Month, $import_profit_margin, $baseExchangeRate),
-                'bsetupfee' => $this->setupPrice($server->Setup_24_Month, $import_profit_margin, $baseExchangeRate),
-                'tsetupfee' => $this->setupPrice($server->Setup_36_Month, $import_profit_margin, $baseExchangeRate),
-                'monthly' => $this->setupPrice($server->Recurring_1_Month, $import_profit_margin, $baseExchangeRate),
-                'quarterly' => $this->setupPrice($server->Recurring_3_Month, $import_profit_margin, $baseExchangeRate),
-                'semiannually' => $this->setupPrice($server->Recurring_6_Month, $import_profit_margin, $baseExchangeRate),
-                'annually' => $this->setupPrice($server->Recurring_12_Month, $import_profit_margin, $baseExchangeRate),
-                'biennially' => $this->setupPrice($server->Recurring_24_Month, $import_profit_margin, $baseExchangeRate),
-                'triennially' => $this->setupPrice($server->Recurring_36_Month, $import_profit_margin, $baseExchangeRate)
-            ];
+            $tblData = $this->buildProductPricingData($product, $import_profit_margin, $baseExchangeRate);
 
             if(in_array($currencyId, $existingPricing)){
-                //update
-
                 Capsule::table('tblpricing')
                     ->where('type', 'product')
                     ->where('relid', $product_id)
                     ->where('currency', $currencyId)
                     ->update($tblData);
-                
-                
                
                 $this->dbQueriesCount++;
             }
             else{
-                //insert
                 $tblData['type'] = 'product';
                 $tblData['currency'] = $currencyId;
                 $tblData['relid'] = $product_id;
@@ -536,12 +568,107 @@ class Inventory_Sync_Product{
         }
     }
 
+    /**
+     * Build the pricing data array for a product from the JSON API data.
+     */
+    private function buildProductPricingData($product, $margin, $baseExchangeRate) {
+        $pricing = $product['pricing'] ?? [];
+        $monthly = $pricing['monthly'] ?? ($product['monthly_price'] ?? 0);
+        $semiAnnual = $pricing['semi_annual'] ?? null;
+        $annual = $pricing['annual'] ?? null;
+        $biennial = $pricing['biennial'] ?? null;
+
+        return [
+            'msetupfee' => '0.00',
+            'qsetupfee' => '0.00',
+            'ssetupfee' => '0.00',
+            'asetupfee' => '0.00',
+            'bsetupfee' => '0.00',
+            'tsetupfee' => '0.00',
+            'monthly' => $this->setupPrice($monthly, $margin, $baseExchangeRate),
+            'quarterly' => '-1.00',
+            'semiannually' => $semiAnnual !== null ? $this->setupPrice($semiAnnual, $margin, $baseExchangeRate) : '-1.00',
+            'annually' => $annual !== null ? $this->setupPrice($annual, $margin, $baseExchangeRate) : '-1.00',
+            'biennially' => $biennial !== null ? $this->setupPrice($biennial, $margin, $baseExchangeRate) : '-1.00',
+            'triennially' => '-1.00',
+        ];
+    }
+
+    /**
+     * Build the pricing data array for an addon/option from the JSON API data.
+     */
+    private function buildAddonPricingData($pricing, $setupFees, $margin, $baseExchangeRate) {
+        $triennial = $pricing['triennial'] ?? 0;
+        // Triennial 0 from API means disabled, map to -1.00
+        $triennialPrice = ($triennial > 0) ? $this->setupPrice($triennial, $margin, $baseExchangeRate) : '-1.00';
+
+        return [
+            'msetupfee' => $this->setupPrice($setupFees['monthly'] ?? 0, $margin, $baseExchangeRate),
+            'qsetupfee' => $this->setupPrice($setupFees['quarterly'] ?? 0, $margin, $baseExchangeRate),
+            'ssetupfee' => $this->setupPrice($setupFees['semi_annual'] ?? 0, $margin, $baseExchangeRate),
+            'asetupfee' => $this->setupPrice($setupFees['annual'] ?? 0, $margin, $baseExchangeRate),
+            'bsetupfee' => $this->setupPrice($setupFees['biennial'] ?? 0, $margin, $baseExchangeRate),
+            'tsetupfee' => '0.00',
+            'monthly' => $this->setupPrice($pricing['monthly'] ?? 0, $margin, $baseExchangeRate),
+            'quarterly' => $this->setupPrice($pricing['quarterly'] ?? 0, $margin, $baseExchangeRate),
+            'semiannually' => $this->setupPrice($pricing['semi_annual'] ?? 0, $margin, $baseExchangeRate),
+            'annually' => $this->setupPrice($pricing['annual'] ?? 0, $margin, $baseExchangeRate),
+            'biennially' => $this->setupPrice($pricing['biennial'] ?? 0, $margin, $baseExchangeRate),
+            'triennially' => $triennialPrice,
+        ];
+    }
+
+    /**
+     * Build a product description from structured API data.
+     */
+    private function buildDescription($product) {
+        $parts = [];
+
+        $cpu = $product['cpu'] ?? [];
+        if (!empty($cpu['cores']) && $cpu['cores'] > 0) {
+            $cpuStr = trim(($cpu['brand'] ?? '') . ' ' . ($cpu['model'] ?? ''));
+            $cpuStr .= ' (' . $cpu['cores'] . 'C / ' . ($cpu['threads'] ?? $cpu['cores']) . 'T)';
+            $parts[] = '<strong>CPU:</strong> ' . htmlspecialchars(trim($cpuStr));
+        }
+
+        $ram = $product['ram'] ?? [];
+        if (!empty($ram['capacity'])) {
+            $ramStr = trim($ram['capacity'] . ' ' . ($ram['type'] ?? ''));
+            $parts[] = '<strong>RAM:</strong> ' . htmlspecialchars($ramStr);
+        }
+
+        $storage = $product['storage'] ?? [];
+        if (!empty($storage)) {
+            $disks = [];
+            foreach ($storage as $disk) {
+                $diskStr = ($disk['count'] ?? 1) . 'x ' . ($disk['size'] ?? '?') . ' ' . ($disk['type'] ?? '');
+                $disks[] = htmlspecialchars(trim($diskStr));
+            }
+            $parts[] = '<strong>Storage:</strong> ' . implode(', ', $disks);
+        }
+
+        $network = $product['network'] ?? [];
+        if (!empty($network['speed'])) {
+            $parts[] = '<strong>Network:</strong> ' . htmlspecialchars($network['speed']);
+        }
+
+        if (empty($parts)) {
+            return $product['description'] ?? '';
+        }
+
+        return '<ul><li>' . implode('</li><li>', $parts) . '</li></ul>';
+    }
+
     
     /**
      * Use this function to set up product pricing with the desired margin
      */
     private function setupPrice($price, $margin, $baseExchangeRate){
         
+        // Pass through disabled pricing
+        if ($price < 0) {
+            return number_format($price, 2, '.', '');
+        }
         
         if($price > 0){
             $price = $price * $baseExchangeRate; /*convert from USD to selected currency */
