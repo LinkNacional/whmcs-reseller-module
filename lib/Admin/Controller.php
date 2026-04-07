@@ -18,15 +18,11 @@ class Controller{
         return <<<EOF
 
             <h2>Manage</h2>
-            <div class="reports-index">
-                <h2>Manage</h2>
-                <div>
-                    <a class="btn btn-info" href="{$modulelink}&action=customers">Manage Users</a>
-                    <a class="btn btn-info" href="{$modulelink}&action=servers">Manage Servers</a>
-                    <a class="btn btn-info" href="{$modulelink}&action=nullroutes">Manage Null Routes</a>
-                    <a class="btn btn-info" href="{$modulelink}&action=ddoshistory">DDoS History</a>
-                    <a class="btn btn-info" href="{$modulelink}&action=products">Manage Products</a>
-                </div>
+EOF
+            . rs_adminNavTabs($modulelink, 'index')
+            . <<<EOF
+            <div class="alert alert-info">
+                Welcome to the ReliableSite Dedicated Server Reseller module. Use the tabs above to manage your users, servers, null routes, DDoS history, and products.
             </div>
 
         EOF;
@@ -98,10 +94,7 @@ class Controller{
 
             ?>
             <p>
-                <a href="<?php echo $modulelink ?>" class="btn btn-info">
-                    <i class="fa fa-arrow-left"></i>
-                    <?php echo $LANG['backToHome.Label']; ?>
-                </a>
+                <?php echo rs_adminNavTabs($modulelink, 'customers'); ?>
             </p>
             <h2>Add Customer (ReliableSite)</h2>
             <form id="rsAddCustomer" method="post" action="<?php echo $modulelink ?>&action=addcustomer">
@@ -404,16 +397,7 @@ class Controller{
 
 
             ?>
-            <p>
-                <a href="<?php echo $modulelink ?>" class="btn btn-info">
-                    <i class="fa fa-arrow-left"></i>
-                    <?php echo $LANG['backToHome.Label']; ?>
-                </a>
-                <a href="<?php echo $modulelink ?>&action=customers" class="btn btn-info">
-                    <i class="fa fa-arrow-left"></i>
-                    Back to Customers
-                </a>
-            </p>
+            <?php echo rs_adminNavTabs($modulelink, 'customers'); ?>
             <?php
             if(empty($errors)){
                 ?>
@@ -779,12 +763,7 @@ class Controller{
 
             ?>
 
-            <p>
-                <a href="<?php echo $modulelink ?>" class="btn btn-info">
-                    <i class="fa fa-arrow-left"></i>
-                    <?php echo $LANG['backToHome.Label']; ?>
-                </a>
-            </p>
+            <?php echo rs_adminNavTabs($modulelink, 'servers'); ?>
 
             <?php
                if(!empty($errors)){
@@ -927,12 +906,7 @@ class Controller{
 
 
             ?>
-            <p>
-                <a href="<?php echo $modulelink ?>" class="btn btn-info">
-                    <i class="fa fa-arrow-left"></i>
-                    <?php echo $LANG['backToHome.Label']; ?>
-                </a>
-            </p>
+            <?php echo rs_adminNavTabs($modulelink, 'nullroutes'); ?>
             <h2>Add Null Route</h2>
 
             <form id="rsAddNullRoute" method="GET" action="<?php echo $modulelink ?>&action=addnullroute">
@@ -1203,12 +1177,7 @@ class Controller{
 
 
             ?>
-            <p>
-                <a href="<?php echo $modulelink ?>" class="btn btn-info">
-                    <i class="fa fa-arrow-left"></i>
-                    <?php echo $LANG['backToHome.Label']; ?>
-                </a>
-            </p>
+            <?php echo rs_adminNavTabs($modulelink, 'ddoshistory'); ?>
             <h2>DDos History</h2>
 
             <form method="post" action="<?php echo $modulelink ?>&action=ddoshistory">
@@ -1359,16 +1328,8 @@ class Controller{
 
 
             ?>
-            <p>
-                <a href="<?php echo $modulelink ?>" class="btn btn-info">
-                    <i class="fa fa-arrow-left"></i>
-                    <?php echo $LANG['backToHome.Label']; ?>
-                </a>
-                <a href="<?php echo $modulelink ?>&action=servers" class="btn btn-info">
-                    <i class="fa fa-arrow-left"></i>
-                    Back to Servers
-                </a>
-            </p>
+            <?php echo rs_adminNavTabs($modulelink, 'servers'); ?>
+            <?php echo rs_adminServerNavTabs($modulelink, $rsServerId, 'manageserver'); ?>
 
 
             <?php
@@ -1644,11 +1605,6 @@ class Controller{
                     </td>
                 </tr>
             </table>
-            <div class="btn-container">
-                <a href="<?php echo $modulelink.'&action=backupstorage&rsid='.$rsServerId ?>" class="btn btn-primary">
-                    Manage Backup Storage
-                </a>
-            </div>
 
 
             <h2>Bandwidth Usage Summary - Last 30 Days </h2>
@@ -1677,11 +1633,6 @@ class Controller{
                 </tbody>
             </table>
 
-            <div class="btn-container">
-                <a href="<?php echo $modulelink.'&action=bwstats&rsid='.$rsServerId ?>" class="btn btn-primary">
-                    Bandwidth Graph
-                </a>
-            </div>
             <h2>Login Credentials</h2>
             <table class="form" width="100%">
                 <tbody>
@@ -1808,9 +1759,6 @@ class Controller{
             }
             ?>
             <div class="btn-container">
-                <a href="<?php echo $modulelink.'&action=managekvm&rsid='.$rsServerId ?>" class="btn btn-primary">
-                    KVM Over IP
-                </a>
                 <input id="btnPowerOn" type="button" class="btn btn-primary" value="Power On">
                 <input id="btnPowerOff" type="button" class="btn btn-primary" value="Power Off">
             </div>
@@ -2024,12 +1972,8 @@ class Controller{
             }
 
             ?>
-            <p>
-                <a href="<?php echo $modulelink ?>" class="btn btn-info">
-                    <i class="fa fa-arrow-left"></i>
-                    <?php echo $LANG['backToHome.Label']; ?>
-                </a>
-            </p>
+            <?php echo rs_adminNavTabs($modulelink, 'servers'); ?>
+            <?php echo rs_adminServerNavTabs($modulelink, $rsServerId, 'manageos'); ?>
             <h2>Install/Re-Install Operating System</h2>
 
             <?php
@@ -2197,9 +2141,6 @@ class Controller{
                         </table>
                         <div class="btn-container">
                             <input id="btnInstallOS" type="submit" class="btn btn-primary" value="Install OS">
-                            <a href="<?php echo $modulelink.'&action=manageserver&rsid='.$rsServerId ?>" class="btn btn-default">
-                                Back to Manage
-                            </a>
                         </div>
                     </form>
                     <script type="text/javascript">
@@ -2386,13 +2327,8 @@ class Controller{
 
 
             ?>
-            <p>
-                <a href="<?php echo $modulelink.'&action=manageserver&rsid='.$rsServerId ?>" class="btn btn-info">
-                    <i class="fa fa-arrow-left"></i>
-                    Back to Server Management
-                </a>
-
-            </p>
+            <?php echo rs_adminNavTabs($modulelink, 'servers'); ?>
+            <?php echo rs_adminServerNavTabs($modulelink, $rsServerId, 'managekvm'); ?>
             <h2>KVM Over IP</h2>
 
             <?php
@@ -2507,12 +2443,6 @@ class Controller{
                     ?>
                 </tbody>
             </table>
-
-            <div class="btn-container">
-                <a href="<?php echo $modulelink.'&action=manageserver&rsid='.$rsServerId ?>" class="btn btn-primary">
-                Back to Server Management
-                </a>
-            </div>
 
             <script type="text/javascript">
                 jQuery(document).ready(function(){
@@ -2654,12 +2584,8 @@ class Controller{
 
             ?>
             <script type="text/javascript" src="https://www.gstatic.com/charts/loader.js"></script>
-            <p>
-                <a href="<?php echo $modulelink ?>" class="btn btn-info">
-                    <i class="fa fa-arrow-left"></i>
-                    <?php echo $LANG['backToHome.Label']; ?>
-                </a>
-            </p>
+            <?php echo rs_adminNavTabs($modulelink, 'servers'); ?>
+            <?php echo rs_adminServerNavTabs($modulelink, $rsServerId, 'bwstats'); ?>
             <h2>Server Bandwidth Stats</h2>
             <hr>
             <?php
@@ -2737,12 +2663,6 @@ class Controller{
 
                 </script>
 
-                <div class="btn-container">
-                    <a href="<?php echo $modulelink.'&action=manageserver&rsid='.$rsServerId ?>" class="btn btn-default">
-                        Back to Manage
-                    </a>
-                </div>
-
                 <?php
             }
         }
@@ -2797,12 +2717,8 @@ class Controller{
 
 
             ?>
-            <p>
-                <a href="<?php echo $modulelink ?>" class="btn btn-info">
-                    <i class="fa fa-arrow-left"></i>
-                    <?php echo $LANG['backToHome.Label']; ?>
-                </a>
-            </p>
+            <?php echo rs_adminNavTabs($modulelink, 'servers'); ?>
+            <?php echo rs_adminServerNavTabs($modulelink, $rsServerId, 'backupstorage'); ?>
             <h2>Manage Backup Storage</h2>
 
             <?php
@@ -2916,9 +2832,6 @@ class Controller{
                 </table>
                 <div class="btn-container">
                     <input id="btnUpdateStorage" type="button" class="btn btn-primary" value="Update">
-                    <a href="<?php echo $modulelink.'&action=manageserver&rsid='.$rsServerId ?>" class="btn btn-default">
-                        Back to Manage
-                    </a>
                 </div>
             </form>
             <script type="text/javascript">
@@ -3036,12 +2949,8 @@ class Controller{
 
 
             ?>
-            <p>
-                <a href="<?php echo $modulelink ?>" class="btn btn-info">
-                    <i class="fa fa-arrow-left"></i>
-                    <?php echo $LANG['backToHome.Label']; ?>
-                </a>
-            </p>
+            <?php echo rs_adminNavTabs($modulelink, 'servers'); ?>
+            <?php echo rs_adminServerNavTabs($modulelink, $rsServerId, 'reversedns'); ?>
             <h2>Reverse DNS</h2>
 
             <?php
@@ -3088,9 +2997,6 @@ class Controller{
                 <div class="btn-container">
                     <input type="hidden" name="ipAddressId" value="<?php echo $ipAddressId ?>">
                     <input id="btnSaveReverseDNS" type="submit" class="btn btn-primary" value="Update">
-                    <a href="<?php echo $modulelink.'&action=manageserver&rsid='.$rsServerId ?>" class="btn btn-default">
-                        Back to Manage
-                    </a>
                 </div>
             </form>
             <script type="text/javascript">
@@ -3246,12 +3152,7 @@ class Controller{
             }
 
             ?>
-            <div class="mb-4">
-                <a href="<?php echo $modulelink ?>" class="btn btn-info">
-                    <i class="fa fa-arrow-left"></i>
-                    <?php echo $LANG['backToHome.Label']; ?>
-                </a>
-            </div>
+            <?php echo rs_adminNavTabs($modulelink, 'products'); ?>
 
             <div class="row">
                 <div class="col-md-6">
@@ -3689,12 +3590,7 @@ class Controller{
             }
 
             ?>
-            <p>
-                <a href="<?php echo $modulelink ?>" class="btn btn-info">
-                    <i class="fa fa-arrow-left"></i>
-                    <?php echo $LANG['backToHome.Label']; ?>
-                </a>
-            </p>
+            <?php echo rs_adminNavTabs($modulelink, 'products'); ?>
             <div class="row">
                 <div class="col-lg-6">
                     <h2>ReliableSite Sync Product</h2>
@@ -3742,18 +3638,13 @@ class Controller{
 
 
             ?>
-            <p>
-                <a href="<?php echo $modulelink ?>" class="btn btn-info">
-                    <i class="fa fa-arrow-left"></i>
-                    <?php echo $LANG['backToHome.Label']; ?>
-                </a>
-            </p>
+            <?php echo rs_adminNavTabs($modulelink, 'products'); ?>
             <div class="row">
                 <div class="col-lg-6">
                     <h2>ReliableSite Sync Logs</h2>
                 </div>
                 <div class="col-lg-6 text-right">
-                    <a class="btn btn-primary" href="<?php echo $modulelink ?>&action=products"">Import Setting</a>
+                    <a class="btn btn-primary" href="<?php echo $modulelink ?>&action=products">Import Setting</a>
                     <a class="btn btn-primary" href="<?php echo $modulelink ?>&action=syncmanually">Manual Sync </a>
                 </div>
             </div>

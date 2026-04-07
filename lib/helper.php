@@ -459,3 +459,52 @@ function rs_send_sync_report($template, $variables) {
         'custommessage' => nl2br($message),
     ]);
 }
+
+/**
+ * Generate the top-level admin navigation tabs.
+ */
+function rs_adminNavTabs($modulelink, $currentAction)
+{
+    $tabs = [
+        'customers' => ['label' => 'Manage Users', 'icon' => 'fa-users'],
+        'servers' => ['label' => 'Manage Servers', 'icon' => 'fa-server'],
+        'nullroutes' => ['label' => 'Null Routes', 'icon' => 'fa-ban'],
+        'ddoshistory' => ['label' => 'DDoS History', 'icon' => 'fa-shield'],
+        'products' => ['label' => 'Products / Settings', 'icon' => 'fa-cube'],
+    ];
+
+    $html = '<ul class="nav nav-tabs admin-tabs" style="margin-bottom:15px;">';
+    foreach ($tabs as $action => $tab) {
+        $active = ($currentAction === $action) ? ' class="active"' : '';
+        $url = htmlspecialchars($modulelink . '&action=' . $action);
+        $html .= '<li' . $active . '><a href="' . $url . '"><i class="fa ' . $tab['icon'] . '" style="margin-right:6px;"></i>' . $tab['label'] . '</a></li>';
+    }
+    $html .= '</ul>';
+
+    return $html;
+}
+
+/**
+ * Generate server-level sub-navigation tabs.
+ */
+function rs_adminServerNavTabs($modulelink, $rsServerId, $currentAction)
+{
+    $tabs = [
+        'manageserver' => ['label' => 'Server Info', 'icon' => 'fa-info-circle'],
+        'manageos' => ['label' => 'Install OS', 'icon' => 'fa-cogs'],
+        'managekvm' => ['label' => 'KVM', 'icon' => 'fa-desktop'],
+        'bwstats' => ['label' => 'Bandwidth', 'icon' => 'fa-area-chart'],
+        'backupstorage' => ['label' => 'Backup Storage', 'icon' => 'fa-hdd-o'],
+        'reversedns' => ['label' => 'Reverse DNS', 'icon' => 'fa-exchange'],
+    ];
+
+    $html = '<ul class="nav nav-tabs admin-tabs" style="margin-bottom:15px;">';
+    foreach ($tabs as $action => $tab) {
+        $active = ($currentAction === $action) ? ' class="active"' : '';
+        $url = htmlspecialchars($modulelink . '&action=' . $action . '&rsid=' . $rsServerId);
+        $html .= '<li' . $active . '><a href="' . $url . '"><i class="fa ' . $tab['icon'] . '" style="margin-right:6px;"></i>' . $tab['label'] . '</a></li>';
+    }
+    $html .= '</ul>';
+
+    return $html;
+}
