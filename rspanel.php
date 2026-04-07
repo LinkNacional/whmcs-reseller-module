@@ -760,7 +760,12 @@ function rspanel_clientarea($vars)
                 ->first();
             if ($mapping) {
                 $whmcsProductId = $mapping->product_id;
-                header('Location: cart.php?a=add&pid=' . $whmcsProductId);
+                $redirectUrl = 'cart.php?a=add&pid=' . $whmcsProductId;
+                $currencyId = isset($_REQUEST['currency']) ? (int)$_REQUEST['currency'] : 0;
+                if ($currencyId > 0) {
+                    $redirectUrl .= '&currency=' . $currencyId;
+                }
+                header('Location: ' . $redirectUrl);
                 exit;
             }
         }
