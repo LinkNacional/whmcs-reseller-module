@@ -65,28 +65,3 @@ add_hook('AdminClientServicesTabFields', 1, function($vars) {
     }
 });
 
-add_hook('AfterCronJob', 1, function($vars) {
-
-    /*only run on specified hour*/
-    $currentHour = date('H');
-    $importCronHour = rsGetSettings('import_cron_hour');
-
-    $importCronHour = explode(',', $importCronHour);
-
-    if(in_array($currentHour, $importCronHour)){
-
-        $importCronRunLastTime = rsGetSettings('import_cron_run_last_time');
-
-        if($importCronRunLastTime == ''){
-            $importCronRunLastTime = 0;
-        }
-
-        if((time() - $importCronRunLastTime) > 3600){
-
-            $inventorySyncProduct = rs_getInventorySyncProductObj();
-            $log = $inventorySyncProduct->sync(false);
-
-            rsSaveSettings('import_cron_run_last_time', time());
-        }
-    }
-});

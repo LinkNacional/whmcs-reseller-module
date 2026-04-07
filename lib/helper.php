@@ -382,3 +382,80 @@ function rsGetSettings($key){
     return $value;
 
 }
+
+/**
+ * Acquire a sync lock using the database. Returns true on success.
+ * Throws an exception if another sync is already running (unless it's stale).
+ *
+ * Stale locks older than 30 minutes are automatically cleared so a crashed
+ * process doesn't permanently block future syncs.
+ */
+function rs_acquire_sync_lock() {
+    $lockKey = 'sync_lock';
+    $maxAge = 30 * 60; // 30 minutes — stale if not released by then
+
+    $existing = Capsule::table('mod_reliablesite_settings')
+        ->where('key', $lockKey)
+        ->first();
+
+    if ($existing) {
+        $pid = json_decode($existing->value, true);
+        $lockedAt = isset($pid['locked_at']) ? (int)$pid['locked_at'] : 0;
+
+        // Clear stale locks from crashed/abandoned processes
+        if (time() - $lockedAt > $maxAge) {
+            Capsule::table('mod_reliablesite_settings')
+                ->where('key', $lockKey)
+                ->delete();
+        } else {
+            throw new Exception('Another sync is already in progress. Please wait for it to finish.');
+        }
+    }
+
+    rsSaveSettings($lockKey, json_encode([
+        'pid' => getmypid(),
+        'locked_at' => time(),
+    ]));
+
+    return true;
+}
+
+/**
+ * Release the sync lock.
+ * Safe to call even if no lock exists or if it was already cleared.
+ */
+function rs_release_sync_lock() {
+    $lockKey = 'sync_lock';
+    Capsule::table('mod_reliablesite_settings')
+        ->where('key', $lockKey)
+        ->delete();
+}
+
+/**
+ * Send an email using WHMCS's admin email system.
+ * Uses the Mail API directly for maximum compatibility across bootstrap
+ * contexts (full admin, minimal cron, CLI). Falls back to localAPI for
+ * older WHMCS versions.
+ */
+function rs_send_sync_report($template, $variables) {
+    $message = $variables['sync_log'] ?? '';
+
+    // WHMCS 8.0+: use the Mail API directly — works in any bootstrap context
+    if (class_exists('\WHMCS\Mail\Administrator')) {
+        try {
+            $mail = \WHMCS\Mail\Administrator::factory($template, [
+                'sync_log' => $message,
+            ]);
+            $mail->send();
+            return;
+        } catch (\Exception $e) {
+            // Fall through to fallback
+        }
+    }
+
+    // Fallback for older WHMCS versions or if Mail API fails
+    localAPI('SendAdminEmail', [
+        'customsubject' => 'ReliableSite Inventory Sync Report',
+        'custommessage' => nl2br($message),
+    ]);
+}

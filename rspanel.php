@@ -1,6 +1,8 @@
 <?php
 /**
- * ReliableSite Dedicated Server Reseller Module for WHMCS
+
+
+* ReliableSite Dedicated Server Reseller Module for WHMCS
  *
  * @copyright ReliableSite.Net LLC
  */
@@ -29,7 +31,7 @@ function rspanel_config()
         'description' => 'Reseller module to manage ReliableSite dedicated servers.',
         'author' => 'ReliableSite.Net LLC',
         'language' => 'english',
-        'version' => '5.0',
+        'version' => '5.1',
         'fields' => [
             'apiKey' => [
                 'FriendlyName' => 'API Key',
@@ -141,10 +143,29 @@ function rspanel_activate()
             });
         }
 
+        // Insert the ReliableSite Sync Report email template
+        $existingTemplate = Capsule::table('tblemailtemplates')
+            ->where('name', 'ReliableSite Sync Report')
+            ->first();
+        if (!$existingTemplate) {
+            Capsule::table('tblemailtemplates')->insert([
+                'type' => 'admin',
+                'name' => 'ReliableSite Sync Report',
+                'subject' => 'ReliableSite Inventory Sync Report',
+                'message' => '<p>Hello,</p>
+<p>The scheduled ReliableSite product inventory sync has completed. See the full log below:</p>
+<pre>{$sync_log}</pre>
+<p>— ReliableSite Reseller Module</p>',
+                'disabled' => 0,
+                'created_at' => date('Y-m-d H:i:s'),
+                'updated_at' => date('Y-m-d H:i:s'),
+            ]);
+        }
+
         return [
             // Supported values here include: success, error or info
             'status' => 'success',
-            'description' => 'Module is activate successfully.',
+            'description' => 'Module is activated successfully.',
         ];
     }
     catch (\Exception $e) {
@@ -163,6 +184,11 @@ function rspanel_deactivate()
 {
     // Undo any database and schema modifications made by your module here
     try {
+        // Remove the email template
+        Capsule::table('tblemailtemplates')
+            ->where('name', 'ReliableSite Sync Report')
+            ->delete();
+
         return [
             // Supported values here include: success, error or info
             'status' => 'success',
@@ -182,7 +208,25 @@ function rspanel_deactivate()
  */
 function rspanel_upgrade($vars)
 {
+    // Remove the stale AfterCronJob hook registration if it exists from a previous version.
+    // This hook is no longer used — sync is now driven by the dedicated crons/cron.php script.
+    try {
+        Capsule::table('tblhooks')
+            ->where('hook', 'AfterCronJob')
+            ->where('module', 'rspanel')
+            ->delete();
+    } catch (\Exception $e) {
+        // Non-fatal — hook may not exist in table
+    }
 
+    // Clean up stale settings from the old cron system
+    try {
+        Capsule::table('mod_reliablesite_settings')
+            ->whereIn('key', ['import_cron_hour', 'import_cron_run_last_time', 'sync_cron_php_path'])
+            ->delete();
+    } catch (\Exception $e) {
+        // Non-fatal
+    }
 }
 
 /**
@@ -1355,7 +1399,7 @@ function rspanel_saveimportproductsetting($vars){
         $importConfigStyle = isset($_POST['import_config_style']) ? $_POST['import_config_style'] : '';
         $importEnableCronEmail = isset($_POST['import_enable_cron_email']) ? $_POST['import_enable_cron_email'] : 'no';
         $importExcludedProducts = isset($_POST['import_excluded_products']) ? $_POST['import_excluded_products'] : [];
-        $importCronHour = isset($_POST['import_cron_hour']) ? $_POST['import_cron_hour'] : '';
+        $syncCronFrequency = isset($_POST['sync_cron_frequency']) ? $_POST['sync_cron_frequency'] : '*/15 * * * *';
 
         if(empty($importPackageGroup)){
             $errors[] = "Please Select Product Group";
@@ -1373,14 +1417,10 @@ function rspanel_saveimportproductsetting($vars){
             $errors[] = "Please Select Config Option Style";
         }
 
-        if(empty($importCronHour)){
-            $errors[] = "Please Select Cron Hour";
-        }
 
         if(empty($errors)){
 
             $importCurrencyCode = implode(',', $importCurrencyCode);
-            $importCronHour = implode(',', $importCronHour);
             $importExcludedProducts = implode(',', $importExcludedProducts);
 
             rsSaveSettings('import_package_group', $importPackageGroup);
@@ -1388,7 +1428,7 @@ function rspanel_saveimportproductsetting($vars){
             rsSaveSettings('import_currency_code', $importCurrencyCode);
             rsSaveSettings('import_config_style', $importConfigStyle);
             rsSaveSettings('import_enable_cron_email', $importEnableCronEmail);
-            rsSaveSettings('import_cron_hour', $importCronHour);
+            rsSaveSettings('sync_cron_frequency', $syncCronFrequency);
             rsSaveSettings('import_excluded_products', $importExcludedProducts);
 
             $success = 1;

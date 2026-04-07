@@ -65,7 +65,7 @@ class Inventory_Sync_Product{
                 $this->addLog('Manual sync started by ' .$adminUsername . '.');
             }
             else {
-                $this->addLog('Cron sync started.');
+                $this->addLog('Scheduled sync started.');
             }
 
             $import_package_group = rsGetSettings('import_package_group');
@@ -238,6 +238,20 @@ class Inventory_Sync_Product{
             $this->addLog("Sync finished. Time spent: " . round($time) . 's. Products created: ' . $createdCount . '. Products updated: ' . $updatedCount . '. Memory used: ~' . $memoryUsage . 'Mb');
             $logText = $this->saveLog();
 
+            // Always log to WHMCS module log
+            logModuleCall(
+                'rspanel',
+                'Sync',
+                [
+                    'type' => $manual ? 'manual' : 'scheduled',
+                    'products_created' => $createdCount,
+                    'products_updated' => $updatedCount,
+                ],
+                $logText,
+                [],
+                true
+            );
+
             /*send report to admin*/
             if($manual == false){
                 $this->sendReport($logText);
@@ -253,6 +267,17 @@ class Inventory_Sync_Product{
                     '. Descrition: ' . $e->getMessage() .
                     '. Trace: ' . PHP_EOL . $e->getTraceAsString());
             $logText = $this->saveLog();
+
+            // Always log errors to WHMCS module log
+            logModuleCall(
+                'rspanel',
+                'Sync',
+                ['type' => $manual ? 'manual' : 'scheduled'],
+                $logText,
+                [],
+                true
+            );
+
             return $logText;
         }
     }
@@ -693,13 +718,9 @@ class Inventory_Sync_Product{
     private function sendReport($log){
         $enableCronEmail = rsGetSettings('import_enable_cron_email');
         if ($enableCronEmail == 'yes') {
-            $result = localAPI('sendadminemail', [
-                "customsubject" => 'ReliableSite Inventory Sync Report',
-                "custommessage" => nl2br($log)
-            ]
-            );
-
-
+            rs_send_sync_report('ReliableSite Sync Report', [
+                'sync_log' => $log,
+            ]);
         }
     }
 

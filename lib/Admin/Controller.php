@@ -3200,32 +3200,6 @@ class Controller{
             $LANG = $vars['_lang'];
             $errors = [];
 
-            $hours = [
-                '00' => '0:00 AM',
-                '01' => '1:00 AM',
-                '02' => '2:00 AM',
-                '03' => '3:00 AM',
-                '04' => '4:00 AM',
-                '05' => '5:00 AM',
-                '06' => '6:00 AM',
-                '07' => '7:00 AM',
-                '08' => '8:00 AM',
-                '09' => '9:00 AM',
-                '10' => '10:00 AM',
-                '11' => '11:00 AM',
-                '12' => '12:00 PM',
-                '13' => '1:00 PM',
-                '14' => '2:00 PM',
-                '15' => '3:00 PM',
-                '16' => '4:00 PM',
-                '17' => '5:00 PM',
-                '18' => '6:00 PM',
-                '19' => '7:00 PM',
-                '20' => '8:00 PM',
-                '21' => '9:00 PM',
-                '22' => '10:00 PM',
-                '23' => '11:00 PM',
-            ];
 
             $importPackageGroup = rsGetSettings('import_package_group');
             $importProfitMargin = rsGetSettings('import_profit_margin');
@@ -3238,9 +3212,7 @@ class Controller{
             $importEnableCronEmail = rsGetSettings('import_enable_cron_email');
             $excludedProducts = rsGetSettings('import_excluded_products');
 
-            $importCronHour = rsGetSettings('import_cron_hour');
-
-            $importCronHour = explode(',', $importCronHour);
+            $syncCronFrequency = rsGetSettings('sync_cron_frequency');
 
             $excludedProducts = explode(',', $excludedProducts);
 
@@ -3373,33 +3345,68 @@ class Controller{
                                         </label>
                                     </div>
                                 </div>
-                                <div class="form-group mb-0">
-                                    <label>
-                                        <input type="checkbox" value="yes" name="import_enable_cron_email" <?php echo ($importEnableCronEmail=='yes') ? 'checked' : ''; ?>>
-                                        Enable Cron Email Report
-                                    </label>
-                                </div>
                             </div>
                         </div>
                     </div>
                 </div>
 
-                <!-- Cron Settings Section -->
+                <!-- Sync Schedule Section -->
                 <div class="row">
                     <div class="col-md-12">
                         <div class="panel panel-default">
                             <div class="panel-heading">
-                                <h4 class="panel-title"><i class="fa fa-clock-o"></i> Cron Schedule</h4>
+                                <h4 class="panel-title"><i class="fa fa-terminal"></i> Sync Schedule</h4>
                             </div>
                             <div class="panel-body">
-                                <p class="text-muted mb-3">Select the hours of the day for automated product sync to execute.</p>
-                                <div class="cron-grid">
-                                    <?php foreach($hours as $key => $hour): ?>
-                                        <label class="cron-checkbox">
-                                            <input type="checkbox" value="<?php echo $key; ?>" name="import_cron_hour[]" <?php echo (in_array($key, $importCronHour)) ? 'checked' : ''; ?>>
-                                            <span><?php echo $hour; ?></span>
-                                        </label>
-                                    <?php endforeach; ?>
+                                <p class="text-muted mb-3">Generate a cron command to schedule automated product syncs. Copy the command below and add it to your server's cron jobs via your web hosting control panel or <code>crontab -e</code>.</p>
+                                <div class="row">
+                                    <div class="col-md-12">
+                                        <div class="form-group">
+                                            <label for="sync_cron_frequency">Sync Frequency</label>
+                                            <select class="form-control" id="sync_cron_frequency" name="sync_cron_frequency">
+                                                <option value="*/15 * * * *" <?php echo ($syncCronFrequency == '*/15 * * * *') ? 'selected' : ''; ?>>Every 15 minutes</option>
+                                                <option value="*/30 * * * *" <?php echo ($syncCronFrequency == '*/30 * * * *') ? 'selected' : ''; ?>>Every 30 minutes</option>
+                                                <option value="0 * * * *" <?php echo ($syncCronFrequency == '0 * * * *') ? 'selected' : ''; ?>>Every hour</option>
+                                                <option value="0 */2 * * *" <?php echo ($syncCronFrequency == '0 */2 * * *') ? 'selected' : ''; ?>>Every 2 hours</option>
+                                                <option value="0 */6 * * *" <?php echo ($syncCronFrequency == '0 */6 * * *') ? 'selected' : ''; ?>>Every 6 hours</option>
+                                                <option value="0 */12 * * *" <?php echo ($syncCronFrequency == '0 */12 * * *') ? 'selected' : ''; ?>>Every 12 hours</option>
+                                                <option value="0 0 * * *" <?php echo ($syncCronFrequency == '0 0 * * *') ? 'selected' : ''; ?>>Once daily (midnight)</option>
+                                            </select>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="row">
+                                    <div class="col-md-12">
+                                        <div class="form-group">
+                                            <label>Cron Command</label>
+                                            <div class="cron-command-box">
+                                                <code id="cronCommandDisplay"><?php
+                                                    // Try WHMCS's configured PHP path first, fall back to /usr/bin/php
+                                                    $phpPath = Capsule::table('tblconfiguration')
+                                                        ->where('setting', 'PHPPath')
+                                                        ->value('value');
+                                                    if (empty($phpPath)) {
+                                                        $phpPath = '/usr/bin/php';
+                                                    }
+                                                    $freq = $syncCronFrequency ?: '*/15 * * * *';
+                                                    $cronPath = dirname(__DIR__, 2) . '/crons/cron.php';
+                                                    echo htmlspecialchars($freq . ' ' . $phpPath . ' -q ' . $cronPath);
+                                                ?></code>
+                                            </div>
+                                            <span class="help-block"><i class="fa fa-info-circle"></i> Our API only updates stock data every 10-15 minutes. Running more frequently than 15 minutes will not provide additional benefit and may slow down your portal on smaller servers.</span>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="row">
+                                    <div class="col-md-12">
+                                        <div class="form-group mb-0">
+                                            <label>
+                                                <input type="checkbox" value="yes" name="import_enable_cron_email" <?php echo ($importEnableCronEmail=='yes') ? 'checked' : ''; ?>>
+                                                Enable Sync Email Report
+                                            </label>
+                                            <span class="help-block">Receive an email notification each time the scheduled sync runs.</span>
+                                        </div>
+                                    </div>
                                 </div>
                             </div>
                         </div>
@@ -3495,25 +3502,20 @@ class Controller{
             </form>
 
             <style>
-                .cron-grid {
-                    display: grid;
-                    grid-template-columns: repeat(4, 1fr);
-                    gap: 8px;
-                }
-                .cron-checkbox {
-                    display: flex;
-                    align-items: center;
-                    padding: 8px 12px;
-                    background: #f5f5f5;
+                .cron-command-box {
+                    background: #1e2a33;
+                    border: 1px solid #3a4a5a;
                     border-radius: 4px;
-                    cursor: pointer;
-                    margin: 0;
+                    padding: 12px 16px;
+                    margin-bottom: 10px;
                 }
-                .cron-checkbox:hover {
-                    background: #e8e8e8;
-                }
-                .cron-checkbox input {
-                    margin-right: 8px;
+                .cron-command-box code {
+                    color: #8bc34a;
+                    font-size: 13px;
+                    white-space: pre-wrap;
+                    word-break: break-all;
+                    background: none;
+                    padding: 0;
                 }
                 .checkbox-grid {
                     display: flex;
@@ -3670,8 +3672,20 @@ class Controller{
 
             $log = "";
             if($sync == 'yes'){
-                $inventorySyncProduct = rs_getInventorySyncProductObj();
-                $log = $inventorySyncProduct->sync(true);
+                try {
+                    rs_acquire_sync_lock();
+                } catch (Exception $e) {
+                    $log = "[ReliableSite Sync] ERROR: " . $e->getMessage() . "\n";
+                }
+
+                if (empty($log)) {
+                    try {
+                        $inventorySyncProduct = rs_getInventorySyncProductObj();
+                        $log = $inventorySyncProduct->sync(true);
+                    } finally {
+                        rs_release_sync_lock();
+                    }
+                }
             }
 
             ?>
