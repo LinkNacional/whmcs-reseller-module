@@ -31,7 +31,7 @@ function rspanel_config()
         'description' => 'Reseller module to manage ReliableSite dedicated servers.',
         'author' => 'ReliableSite.Net LLC',
         'language' => 'english',
-        'version' => '5.1',
+        'version' => '5.5',
         'fields' => [
             'apiKey' => [
                 'FriendlyName' => 'API Key',
@@ -774,6 +774,47 @@ function rspanel_clientarea($vars)
                 'error' => 'The requested product was not found.',
             ),
         );
+    }
+
+    // Public endpoint — returns all WHMCS currency conversion rates for external widget
+    if ($action === 'currencies') {
+        header('Access-Control-Allow-Origin: *');
+        header('Access-Control-Allow-Methods: GET, OPTIONS');
+        header('Access-Control-Allow-Headers: Content-Type');
+
+        if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
+            http_response_code(200);
+            exit;
+        }
+
+        header('Content-Type: application/json');
+
+        try {
+            $currenciesResponse = localAPI('GetCurrencies', []);
+
+            if ($currenciesResponse['result'] !== 'success') {
+                echo json_encode(array('success' => 0, 'errors' => array('Unable to retrieve currencies.')));
+                exit;
+            }
+
+            $currencies = array();
+            foreach ($currenciesResponse['currencies']['currency'] as $currency) {
+                $currencies[] = array(
+                    'id' => (int)$currency['id'],
+                    'code' => $currency['code'],
+                    'prefix' => $currency['prefix'],
+                    'suffix' => $currency['suffix'],
+                    'rate' => (float)$currency['rate'],
+                );
+            }
+
+            echo json_encode(array('success' => 1, 'currencies' => $currencies));
+            exit;
+        } catch (Exception $e) {
+            logActivity("ReliableSite: Error fetching currencies: {$e->getMessage()}");
+            echo json_encode(array('success' => 0, 'errors' => array('An error occurred while retrieving currencies.')));
+            exit;
+        }
     }
 
     $serviceId = (isset($_REQUEST['sid']) ? $_REQUEST['sid'] : 0);
