@@ -31,7 +31,7 @@ function rspanel_config()
         'description' => 'Reseller module to manage ReliableSite dedicated servers.',
         'author' => 'ReliableSite.Net LLC',
         'language' => 'english',
-        'version' => '5.5',
+        'version' => '5.6',
         'fields' => [
             'apiKey' => [
                 'FriendlyName' => 'API Key',
@@ -114,6 +114,12 @@ function rspanel_activate()
                 $table->integer('product_id');
                 $table->integer('configoptions_group_id');
                 $table->integer('last_sync');
+                $table->boolean('skip_price_sync')->default(false);
+            });
+        }
+        elseif (!Capsule::schema()->hasColumn('mod_reliablesite_sync', 'skip_price_sync')) {
+            Capsule::schema()->table('mod_reliablesite_sync', function ($table) {
+                $table->boolean('skip_price_sync')->default(false);
             });
         }
 
@@ -224,6 +230,17 @@ function rspanel_upgrade($vars)
         Capsule::table('mod_reliablesite_settings')
             ->whereIn('key', ['import_cron_hour', 'import_cron_run_last_time', 'sync_cron_php_path'])
             ->delete();
+    } catch (\Exception $e) {
+        // Non-fatal
+    }
+
+    try {
+        if (Capsule::schema()->hasTable('mod_reliablesite_sync')
+            && !Capsule::schema()->hasColumn('mod_reliablesite_sync', 'skip_price_sync')) {
+            Capsule::schema()->table('mod_reliablesite_sync', function ($table) {
+                $table->boolean('skip_price_sync')->default(false);
+            });
+        }
     } catch (\Exception $e) {
         // Non-fatal
     }
@@ -818,6 +835,69 @@ function rspanel_clientarea($vars)
         } catch (Exception $e) {
             logActivity("ReliableSite: Error fetching currencies: {$e->getMessage()}");
             echo json_encode(array('success' => 0, 'errors' => array('An error occurred while retrieving currencies.')));
+            exit;
+        }
+    }
+
+    // Public endpoint — returns current WHMCS pricing for each synced in-stock item
+    // so the reseller portal can surface or override per-product prices.
+    if ($action === 'pricing') {
+        header('Access-Control-Allow-Origin: *');
+        header('Access-Control-Allow-Methods: GET, OPTIONS');
+        header('Access-Control-Allow-Headers: Content-Type');
+
+        if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
+            http_response_code(200);
+            exit;
+        }
+
+        header('Content-Type: application/json');
+
+        try {
+            $rows = Capsule::table('mod_reliablesite_sync as s')
+                ->join('tblproducts as p', 'p.id', '=', 's.product_id')
+                ->leftJoin('tblpricing as pr', function ($j) {
+                    $j->on('pr.relid', '=', 's.product_id')->where('pr.type', '=', 'product');
+                })
+                ->where('p.qty', '>', 0)
+                ->select(
+                    's.inventory_id', 's.product_id', 's.skip_price_sync',
+                    'p.qty', 'p.name',
+                    'pr.currency', 'pr.monthly', 'pr.quarterly',
+                    'pr.semiannually', 'pr.annually', 'pr.biennially'
+                )
+                ->get();
+
+            $items = array();
+            foreach ($rows as $r) {
+                $key = (int)$r->inventory_id;
+                if (!isset($items[$key])) {
+                    $items[$key] = array(
+                        'inventory_id'     => (int)$r->inventory_id,
+                        'whmcs_product_id' => (int)$r->product_id,
+                        'name'             => $r->name,
+                        'stock'            => (int)$r->qty,
+                        'skip_price_sync'  => (bool)$r->skip_price_sync,
+                        'pricing'          => array(),
+                    );
+                }
+                if ($r->currency !== null) {
+                    $items[$key]['pricing'][] = array(
+                        'currency_id'  => (int)$r->currency,
+                        'monthly'      => (float)$r->monthly,
+                        'quarterly'    => (float)$r->quarterly,
+                        'semiannually' => (float)$r->semiannually,
+                        'annually'     => (float)$r->annually,
+                        'biennially'   => (float)$r->biennially,
+                    );
+                }
+            }
+
+            echo json_encode(array('success' => 1, 'items' => array_values($items)));
+            exit;
+        } catch (Exception $e) {
+            logActivity("ReliableSite: Error fetching pricing: {$e->getMessage()}");
+            echo json_encode(array('success' => 0, 'errors' => array('An error occurred while retrieving pricing.')));
             exit;
         }
     }
@@ -1446,6 +1526,7 @@ function rspanel_saveimportproductsetting($vars){
         $importEnableCronEmail = isset($_POST['import_enable_cron_email']) ? $_POST['import_enable_cron_email'] : 'no';
         $importSyncEmailTo = isset($_POST['import_sync_email_to']) ? trim($_POST['import_sync_email_to']) : '';
         $importExcludedProducts = isset($_POST['import_excluded_products']) ? $_POST['import_excluded_products'] : [];
+        $skipPriceSyncProducts = isset($_POST['skip_price_sync']) ? $_POST['skip_price_sync'] : [];
         $syncCronFrequency = isset($_POST['sync_cron_frequency']) ? $_POST['sync_cron_frequency'] : '*/15 * * * *';
 
         if(empty($importPackageGroup)){
@@ -1481,6 +1562,14 @@ function rspanel_saveimportproductsetting($vars){
             rsSaveSettings('import_sync_email_to', $importSyncEmailTo);
             rsSaveSettings('sync_cron_frequency', $syncCronFrequency);
             rsSaveSettings('import_excluded_products', $importExcludedProducts);
+
+            $skipPriceSyncIds = array_values(array_filter(array_map('intval', (array)$skipPriceSyncProducts)));
+            Capsule::table('mod_reliablesite_sync')->update(['skip_price_sync' => 0]);
+            if (!empty($skipPriceSyncIds)) {
+                Capsule::table('mod_reliablesite_sync')
+                    ->whereIn('inventory_id', $skipPriceSyncIds)
+                    ->update(['skip_price_sync' => 1]);
+            }
 
             $success = 1;
         }

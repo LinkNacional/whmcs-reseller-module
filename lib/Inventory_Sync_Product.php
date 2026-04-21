@@ -193,6 +193,7 @@ class Inventory_Sync_Product{
                 foreach($syncProductData as $data){
                     $existingProducts[$data->inventory_id]['whmcsProductId'] = $data->product_id;
                     $existingProducts[$data->inventory_id]['configoptions_group_id'] = $data->configoptions_group_id;
+                    $existingProducts[$data->inventory_id]['skip_price_sync'] = !empty($data->skip_price_sync);
                 }
 
 
@@ -206,9 +207,10 @@ class Inventory_Sync_Product{
                         if(isset($existingProducts[$productId])) {
                             $whmcsProductId = $existingProducts[$productId]['whmcsProductId'];
                             $configoptions_group_id = $existingProducts[$productId]['configoptions_group_id'];
+                            $skipPriceSync = !empty($existingProducts[$productId]['skip_price_sync']);
 
-                            $this->updateProduct($whmcsProductId, $product, $currencyIdsWithBaseRates, $import_profit_margin);
-                            $this->addLog('Updated product #' . $whmcsProductId);
+                            $this->updateProduct($whmcsProductId, $product, $currencyIdsWithBaseRates, $import_profit_margin, $skipPriceSync);
+                            $this->addLog('Updated product #' . $whmcsProductId . ($skipPriceSync ? ' (price sync skipped)' : ''));
                             $updatedCount++;
                         }
                         else {
@@ -547,13 +549,16 @@ class Inventory_Sync_Product{
         return $product_id;
     }
 
-    protected function updateProduct($product_id, $product, $currencyIdsWithBaseRates, $import_profit_margin) {
+    protected function updateProduct($product_id, $product, $currencyIdsWithBaseRates, $import_profit_margin, $skipPriceSync = false) {
 
         Capsule::table('tblproducts')->where('id', $product_id)->update(array(
             'qty' => $product['stock'] ?? 0,
         ));
         $this->dbQueriesCount++;
 
+        if ($skipPriceSync) {
+            return;
+        }
 
         $existingPricing = Capsule::table('tblpricing')
         ->where('type', 'product')

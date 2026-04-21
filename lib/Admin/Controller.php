@@ -3141,14 +3141,18 @@ EOF
 
             /*get existing products*/
             $syncedProducts = Capsule::table("mod_reliablesite_sync")
-                        ->select('inventory_id','product_id')
+                        ->select('inventory_id','product_id','skip_price_sync')
                         ->join('tblproducts', 'tblproducts.id','=', 'mod_reliablesite_sync.product_id')
                         ->get();
 
             $existingProducts = [];
+            $skipPriceSyncProducts = [];
             if($syncedProducts){
                 foreach($syncedProducts as $syncedPro){
                     $existingProducts[$syncedPro->inventory_id] = $syncedPro->product_id;
+                    if(!empty($syncedPro->skip_price_sync)){
+                        $skipPriceSyncProducts[] = $syncedPro->inventory_id;
+                    }
                 }
             }
 
@@ -3366,6 +3370,7 @@ EOF
                                                 </th>
                                                 <th style="width: 50px;">#</th>
                                                 <th>Product Name</th>
+                                                <th class="text-center" style="width: 140px;" title="When enabled, the sync updates stock for this product but leaves the WHMCS price untouched so you can set custom pricing.">Skip Price Sync</th>
                                                 <th class="text-center" style="width: 100px;">Stock</th>
                                             </tr>
                                         </thead>
@@ -3389,6 +3394,13 @@ EOF
                                                             </a>
                                                         <?php else: ?>
                                                             <?php echo htmlspecialchars($apiProduct['description']); ?>
+                                                        <?php endif; ?>
+                                                    </td>
+                                                    <td class="text-center">
+                                                        <?php if(isset($existingProducts[$productId])): ?>
+                                                            <input type="checkbox" class="chkSkipPriceSync" name="skip_price_sync[]" value="<?php echo $productId; ?>" <?php echo (in_array($productId, $skipPriceSyncProducts)) ? 'checked' : ''; ?>>
+                                                        <?php else: ?>
+                                                            <span class="text-muted" title="Product not synced yet">&mdash;</span>
                                                         <?php endif; ?>
                                                     </td>
                                                     <td class="text-center">
