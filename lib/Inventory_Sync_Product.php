@@ -252,10 +252,7 @@ class Inventory_Sync_Product{
                 true
             );
 
-            /*send report to admin*/
-            if($manual == false){
-                $this->sendReport($logText);
-            }
+            $this->sendReport($logText);
 
             return $logText;
 
@@ -277,6 +274,8 @@ class Inventory_Sync_Product{
                 [],
                 true
             );
+
+            $this->sendReport($logText);
 
             return $logText;
         }

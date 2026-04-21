@@ -3116,6 +3116,7 @@ EOF
 
             $importConfigStyle = rsGetSettings('import_config_style');
             $importEnableCronEmail = rsGetSettings('import_enable_cron_email');
+            $importSyncEmailTo = rsGetSettings('import_sync_email_to');
             $excludedProducts = rsGetSettings('import_excluded_products');
 
             $syncCronFrequency = rsGetSettings('sync_cron_frequency');
@@ -3304,12 +3305,21 @@ EOF
                                 </div>
                                 <div class="row">
                                     <div class="col-md-12">
-                                        <div class="form-group mb-0">
+                                        <div class="form-group">
                                             <label>
                                                 <input type="checkbox" value="yes" name="import_enable_cron_email" <?php echo ($importEnableCronEmail=='yes') ? 'checked' : ''; ?>>
                                                 Enable Sync Email Report
                                             </label>
-                                            <span class="help-block">Receive an email notification each time the scheduled sync runs.</span>
+                                            <span class="help-block">Receive an email notification each time the sync runs (scheduled or manual).</span>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="row">
+                                    <div class="col-md-12">
+                                        <div class="form-group mb-0">
+                                            <label>Sync Report Recipient</label>
+                                            <input type="email" class="form-control" name="import_sync_email_to" value="<?php echo htmlspecialchars($importSyncEmailTo, ENT_QUOTES); ?>" placeholder="e.g. admin@example.com">
+                                            <span class="help-block">Optional. If set, the sync report is sent to this address. If left blank, the report is sent to all WHMCS admin users who have System Emails enabled.</span>
                                         </div>
                                     </div>
                                 </div>

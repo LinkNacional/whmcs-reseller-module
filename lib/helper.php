@@ -432,15 +432,75 @@ function rs_release_sync_lock() {
 }
 
 /**
- * Send an email using WHMCS's admin email system.
- * Uses the Mail API directly for maximum compatibility across bootstrap
- * contexts (full admin, minimal cron, CLI). Falls back to localAPI for
- * older WHMCS versions.
+ * Ensure the ReliableSite Sync Report email template exists.
+ * Idempotent — safe to call on every sync. Protects against the template
+ * being missing for installs that were activated before the template code
+ * landed, or if an admin manually deleted it.
+ */
+function rs_ensure_sync_report_template() {
+    $exists = Capsule::table('tblemailtemplates')
+        ->where('name', 'ReliableSite Sync Report')
+        ->exists();
+    if ($exists) {
+        return;
+    }
+    Capsule::table('tblemailtemplates')->insert([
+        'type' => 'admin',
+        'name' => 'ReliableSite Sync Report',
+        'subject' => 'ReliableSite Inventory Sync Report',
+        'message' => '<p>Hello,</p>
+<p>The scheduled ReliableSite product inventory sync has completed. See the full log below:</p>
+<pre>{$sync_log}</pre>
+<p>— ReliableSite Reseller Module</p>',
+        'disabled' => 0,
+        'created_at' => date('Y-m-d H:i:s'),
+        'updated_at' => date('Y-m-d H:i:s'),
+    ]);
+}
+
+/**
+ * Send the inventory sync report.
+ *
+ * If `import_sync_email_to` is set, the report is sent directly to that
+ * address. Otherwise it falls back to WHMCS's Administrator mailer, which
+ * broadcasts to every admin user with System Emails enabled.
  */
 function rs_send_sync_report($template, $variables) {
     $message = $variables['sync_log'] ?? '';
 
-    // WHMCS 8.0+: use the Mail API directly — works in any bootstrap context
+    rs_ensure_sync_report_template();
+
+    $customRecipient = trim((string) rsGetSettings('import_sync_email_to'));
+
+    if ($customRecipient !== '' && filter_var($customRecipient, FILTER_VALIDATE_EMAIL)) {
+        $subject = 'ReliableSite Inventory Sync Report';
+        $body = '<p>Hello,</p>'
+            . '<p>The ReliableSite product inventory sync has completed. See the full log below:</p>'
+            . '<pre>' . htmlspecialchars($message, ENT_QUOTES) . '</pre>'
+            . '<p>— ReliableSite Reseller Module</p>';
+
+        // Prefer WHMCS's Mail\Message so the system SMTP config is honored.
+        if (class_exists('\WHMCS\Mail\Message')) {
+            try {
+                $mail = new \WHMCS\Mail\Message();
+                $mail->setTo([$customRecipient => $customRecipient]);
+                $mail->setSubject($subject);
+                $mail->setBody($body);
+                $mail->send();
+                return;
+            } catch (\Exception $e) {
+                // Fall through to mail() fallback
+            }
+        }
+
+        // Last-resort fallback — uses the server's MTA directly.
+        $headers = "MIME-Version: 1.0\r\n"
+            . "Content-Type: text/html; charset=UTF-8\r\n";
+        @mail($customRecipient, $subject, $body, $headers);
+        return;
+    }
+
+    // No custom recipient — broadcast to admins via the Administrator mailer.
     if (class_exists('\WHMCS\Mail\Administrator')) {
         try {
             $mail = \WHMCS\Mail\Administrator::factory($template, [
@@ -453,7 +513,6 @@ function rs_send_sync_report($template, $variables) {
         }
     }
 
-    // Fallback for older WHMCS versions or if Mail API fails
     localAPI('SendAdminEmail', [
         'customsubject' => 'ReliableSite Inventory Sync Report',
         'custommessage' => nl2br($message),
