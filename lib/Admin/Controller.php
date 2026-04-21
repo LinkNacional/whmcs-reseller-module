@@ -3280,19 +3280,23 @@ EOF
                                     <div class="col-md-12">
                                         <div class="form-group">
                                             <label>Cron Command</label>
+                                            <?php
+                                                // Try WHMCS's configured PHP path first, fall back to /usr/bin/php
+                                                $phpPath = Capsule::table('tblconfiguration')
+                                                    ->where('setting', 'PHPPath')
+                                                    ->value('value');
+                                                if (empty($phpPath)) {
+                                                    $phpPath = '/usr/bin/php';
+                                                }
+                                                $freq = $syncCronFrequency ?: '*/15 * * * *';
+                                                $cronPath = dirname(__DIR__, 2) . '/crons/cron.php';
+                                                $cronCommandSuffix = ' ' . $phpPath . ' -q ' . $cronPath;
+                                            ?>
                                             <div class="cron-command-box">
-                                                <code id="cronCommandDisplay"><?php
-                                                    // Try WHMCS's configured PHP path first, fall back to /usr/bin/php
-                                                    $phpPath = Capsule::table('tblconfiguration')
-                                                        ->where('setting', 'PHPPath')
-                                                        ->value('value');
-                                                    if (empty($phpPath)) {
-                                                        $phpPath = '/usr/bin/php';
-                                                    }
-                                                    $freq = $syncCronFrequency ?: '*/15 * * * *';
-                                                    $cronPath = dirname(__DIR__, 2) . '/crons/cron.php';
-                                                    echo htmlspecialchars($freq . ' ' . $phpPath . ' -q ' . $cronPath);
-                                                ?></code>
+                                                <code id="cronCommandDisplay" data-cron-suffix="<?php echo htmlspecialchars($cronCommandSuffix, ENT_QUOTES); ?>"><?php echo htmlspecialchars($freq . $cronCommandSuffix); ?></code>
+                                                <button type="button" id="cronCopyBtn" class="btn btn-sm btn-default cron-copy-btn" title="Copy to clipboard">
+                                                    <i class="fa fa-clipboard"></i> Copy
+                                                </button>
                                             </div>
                                             <span class="help-block"><i class="fa fa-info-circle"></i> Our API only updates stock data every 10-15 minutes. Running more frequently than 15 minutes will not provide additional benefit and may slow down your portal on smaller servers.</span>
                                         </div>
@@ -3445,6 +3449,49 @@ EOF
                 <script type="text/javascript">
 
                     jQuery(document).ready(function(){
+
+                        // --- Sync Schedule: live cron command + copy ---
+                        var $cronDisplay = jQuery('#cronCommandDisplay');
+                        var cronSuffix = $cronDisplay.data('cron-suffix') || '';
+
+                        jQuery('#sync_cron_frequency').on('change', function() {
+                            $cronDisplay.text(jQuery(this).val() + cronSuffix);
+                        });
+
+                        jQuery('#cronCopyBtn').on('click', function() {
+                            var $btn = jQuery(this);
+                            var text = $cronDisplay.text();
+                            var originalHtml = $btn.html();
+                            var done = function(success) {
+                                $btn.html(success
+                                    ? '<i class="fa fa-check"></i> Copied'
+                                    : '<i class="fa fa-times"></i> Failed');
+                                if (success) $btn.addClass('copied');
+                                setTimeout(function() {
+                                    $btn.html(originalHtml).removeClass('copied');
+                                }, 1500);
+                            };
+                            if (navigator.clipboard && navigator.clipboard.writeText) {
+                                navigator.clipboard.writeText(text).then(function() {
+                                    done(true);
+                                }, function() {
+                                    done(false);
+                                });
+                            } else {
+                                // Fallback for older browsers / non-HTTPS
+                                var ta = document.createElement('textarea');
+                                ta.value = text;
+                                ta.setAttribute('readonly', '');
+                                ta.style.position = 'absolute';
+                                ta.style.left = '-9999px';
+                                document.body.appendChild(ta);
+                                ta.select();
+                                var ok = false;
+                                try { ok = document.execCommand('copy'); } catch (e) {}
+                                document.body.removeChild(ta);
+                                done(ok);
+                            }
+                        });
 
                         // --- Product Search ---
                         jQuery('#productSearch').on('keyup', function() {
