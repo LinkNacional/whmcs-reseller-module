@@ -13,6 +13,9 @@ class Inventory_Sync_Product{
     /** @var array|null Cached options data from API */
     private static $cachedOptions = null;
 
+    /** @var string Margin type for the current sync run: 'percentage' (default) or 'fixed' */
+    private $marginType = 'percentage';
+
     private function clearDB() {
         try{
 
@@ -70,6 +73,13 @@ class Inventory_Sync_Product{
 
             $import_package_group = rsGetSettings('import_package_group');
             $import_profit_margin = rsGetSettings('import_profit_margin');
+
+            // Margin type: 'percentage' (default, backwards compatible) or 'fixed' (flat amount in USD)
+            $import_margin_type = rsGetSettings('import_margin_type');
+            if ($import_margin_type !== 'fixed') {
+                $import_margin_type = 'percentage';
+            }
+            $this->marginType = $import_margin_type;
 
             $import_currency_ids = rsGetSettings('import_currency_code');
 
@@ -133,7 +143,7 @@ class Inventory_Sync_Product{
                 $hasError = true;
             }
 
-            if(empty($import_profit_margin)){
+            if(!is_numeric($import_profit_margin)){
                 $this->addLog("Config error. Please choose correct Price adjustment in module settings and press \"Save\" button.");
                 $hasError = true;
             }
@@ -691,9 +701,21 @@ class Inventory_Sync_Product{
             return number_format($price, 2, '.', '');
         }
 
+        $margin = is_numeric($margin) ? (float)$margin : 0;
+
         if($price > 0){
-            $price = $price * $baseExchangeRate; /*convert from USD to selected currency */
-            $price = ($price + (($price*$margin)/100));
+            if ($this->marginType === 'fixed') {
+                // Fixed margin is entered in USD and converted to target currency alongside the base price
+                $price = ($price + $margin) * $baseExchangeRate;
+            } else {
+                $price = $price * $baseExchangeRate; /*convert from USD to selected currency */
+                $price = ($price + (($price*$margin)/100));
+            }
+
+            // Clamp to zero — WHMCS does not support negative prices
+            if ($price < 0) {
+                $price = 0;
+            }
         }
 
         $finalPrice = number_format($price, 2, '.', '');

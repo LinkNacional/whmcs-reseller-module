@@ -3109,6 +3109,10 @@ EOF
 
             $importPackageGroup = rsGetSettings('import_package_group');
             $importProfitMargin = rsGetSettings('import_profit_margin');
+            $importMarginType = rsGetSettings('import_margin_type');
+            if ($importMarginType !== 'fixed') {
+                $importMarginType = 'percentage';
+            }
 
             $importCurrencyCode = rsGetSettings('import_currency_code');
 
@@ -3199,9 +3203,42 @@ EOF
                                     </div>
                                     <div class="col-md-6">
                                         <div class="form-group">
-                                            <label for="import_profit_margin">Price Adjustment (%)</label>
-                                            <input type="text" class="form-control" id="import_profit_margin" name="import_profit_margin" autocomplete="off" value="<?php echo $importProfitMargin; ?>" placeholder="e.g. 10">
-                                            <span class="help-block">Enter percentage markup on imported products</span>
+                                            <label for="import_profit_margin">
+                                                Price Adjustment <span id="import_profit_margin_unit">(<?php echo $importMarginType === 'fixed' ? '$' : '%'; ?>)</span>
+                                            </label>
+                                            <div class="input-group">
+                                                <input type="text" class="form-control" id="import_profit_margin" name="import_profit_margin" autocomplete="off" value="<?php echo htmlspecialchars($importProfitMargin); ?>" placeholder="<?php echo $importMarginType === 'fixed' ? 'e.g. 5 or -5' : 'e.g. 10 or -5'; ?>">
+                                                <span class="input-group-btn rs-margin-toggle">
+                                                    <label class="btn btn-default<?php echo $importMarginType === 'percentage' ? ' active' : ''; ?>" data-margin-type="percentage">
+                                                        <input type="radio" name="import_margin_type" value="percentage" autocomplete="off" <?php echo $importMarginType === 'percentage' ? 'checked' : ''; ?>><span>%</span>
+                                                    </label>
+                                                    <label class="btn btn-default<?php echo $importMarginType === 'fixed' ? ' active' : ''; ?>" data-margin-type="fixed">
+                                                        <input type="radio" name="import_margin_type" value="fixed" autocomplete="off" <?php echo $importMarginType === 'fixed' ? 'checked' : ''; ?>><span>$</span>
+                                                    </label>
+                                                </span>
+                                            </div>
+                                            <style>
+                                                .rs-margin-toggle > label.btn {
+                                                    margin-bottom: 0;
+                                                    display: inline-flex;
+                                                    align-items: center;
+                                                    justify-content: center;
+                                                    min-width: 38px;
+                                                }
+                                                .rs-margin-toggle > label.btn > input[type="radio"] {
+                                                    position: absolute;
+                                                    clip: rect(0,0,0,0);
+                                                    pointer-events: none;
+                                                    opacity: 0;
+                                                }
+                                            </style>
+                                            <span class="help-block" id="import_profit_margin_help">
+                                                <?php if ($importMarginType === 'fixed'): ?>
+                                                    Flat USD amount added to each imported price. Use a negative value to discount. Set to 0 to import at cost.
+                                                <?php else: ?>
+                                                    Percentage markup applied to each imported price. Use a negative value to discount. Set to 0 to import at cost.
+                                                <?php endif; ?>
+                                            </span>
                                         </div>
                                     </div>
                                 </div>
@@ -3557,6 +3594,22 @@ EOF
                         }
 
                         updateStockSummary();
+
+                        // --- Margin type toggle (percentage / fixed USD) ---
+                        jQuery('input[name="import_margin_type"]').on('change', function() {
+                            var type = jQuery(this).val();
+                            jQuery('label[data-margin-type]').removeClass('active');
+                            jQuery('label[data-margin-type="' + type + '"]').addClass('active');
+                            if (type === 'fixed') {
+                                jQuery('#import_profit_margin_unit').text('($)');
+                                jQuery('#import_profit_margin').attr('placeholder', 'e.g. 5 or -5');
+                                jQuery('#import_profit_margin_help').text('Flat USD amount added to each imported price. Use a negative value to discount. Set to 0 to import at cost.');
+                            } else {
+                                jQuery('#import_profit_margin_unit').text('(%)');
+                                jQuery('#import_profit_margin').attr('placeholder', 'e.g. 10 or -5');
+                                jQuery('#import_profit_margin_help').text('Percentage markup applied to each imported price. Use a negative value to discount. Set to 0 to import at cost.');
+                            }
+                        });
 
                         // --- Accordion chevron toggle ---
                         jQuery('#productExclusionsBody').on('show.bs.collapse', function() {
