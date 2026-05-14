@@ -2903,32 +2903,44 @@ EOF
             $LANG = $vars['_lang'];
             $errors = [];
 
-            $rsServerId = isset($_REQUEST['rsid']) ? $_REQUEST['rsid'] : 0;
-            $ipAddressId = (isset($_GET['ipid']) ? $_GET['ipid'] : '');
+            $rsServerId = isset($_REQUEST['rsid']) ? (int)$_REQUEST['rsid'] : 0;
+            $requestedIpAddressId = isset($_GET['ipid']) ? (int)$_GET['ipid'] : 0;
+            $ipAddressId = 0;
             $serverDetail = [];
+            $ipAddressList = [];
             $rDNSIPs = [];
 
+            $apiObj = rs_getAPIObj();
 
-                //get server details
-                $apiObj = rs_getAPIObj();
+            //get server details
+            $getServerResp = $apiObj->getServerDetails($rsServerId);
 
-                //get server details
-                $getServerResp = $apiObj->getServerDetails($rsServerId);
+            if($getServerResp['success'] == true){
+                $serverDetail = $getServerResp['data']['server'];
+                $ipAddressList = $getServerResp['data']['ipAddressList'];
 
-                if($getServerResp['success'] == true){
-                    $serverDetail = $getServerResp['data']['server'];
-                    $ipAddressList = $getServerResp['data']['ipAddressList'];
-
-                    //check has access of this ipaddress
-                    $hasIPAccess = false;
-                    foreach($ipAddressList as $ipData){
-                        if($ipAddressId == $ipData['ipAddressId']){
-                            $hasIPAccess = true;
-                            break;
+                if(empty($ipAddressList)){
+                    $errors[] = "No IP addresses are assigned to this server.";
+                }
+                else{
+                    //if a specific ipid was requested, verify it belongs to this server
+                    if($requestedIpAddressId > 0){
+                        foreach($ipAddressList as $ipData){
+                            if((int)$ipData['ipAddressId'] === $requestedIpAddressId){
+                                $ipAddressId = $requestedIpAddressId;
+                                break;
+                            }
+                        }
+                        if($ipAddressId === 0){
+                            $errors[] = "The requested IP block is not assigned to this server.";
                         }
                     }
+                    else{
+                        //no ipid in URL — default to the first IP block on the server
+                        $ipAddressId = (int)$ipAddressList[0]['ipAddressId'];
+                    }
 
-                    if($hasIPAccess === true){
+                    if($ipAddressId > 0){
                         //get rDNS IP List
                         $getReverseDNSIPResp = $apiObj->getReverseDNSIPs($ipAddressId);
                         if($getReverseDNSIPResp['success'] == true){
@@ -2938,13 +2950,11 @@ EOF
                             $errors = $getReverseDNSIPResp['errors'];
                         }
                     }
-                    else{
-                        $errors[] = "No Access";
-                    }
                 }
-                else{
-                    $errors = $getServerResp['errors'];
-                }
+            }
+            else{
+                $errors = $getServerResp['errors'];
+            }
 
 
 
@@ -2961,8 +2971,9 @@ EOF
                         <?php
                     }
                }
-               else{
+               if(!empty($ipAddressList)){
             ?>
+            <div id="rsError"></div>
             <form id="frmrDNS" method="post" action="<?php echo $modulelink ?>&action=setreversedns&rsid=<?php echo $rsServerId ?>&ipid=<?php echo $ipAddressId ?>">
                 <table class="form" width="100%">
                     <tbody>
@@ -2974,12 +2985,31 @@ EOF
                         </tr>
 
                         <tr>
+                            <td class="fieldlabel">IP Block</td>
+                            <td class="fieldarea">
+                                <select class="form-control select-inline" name="ipBlock" id="ipBlock">
+                                <?php
+                                foreach($ipAddressList as $ipData){
+                                    $blockId = (int)$ipData['ipAddressId'];
+                                    $blockLabel = isset($ipData['ipDescription']) ? $ipData['ipDescription'] : $blockId;
+                                    $selected = ($blockId === $ipAddressId) ? ' selected' : '';
+                                    echo '<option value="'.$blockId.'"'.$selected.'>'.htmlspecialchars($blockLabel).'</option>';
+                                }
+                                ?>
+                                </select>
+                            </td>
+                        </tr>
+
+                        <tr>
                             <td class="fieldlabel">IP Address</td>
                             <td class="fieldarea">
-                                <select class="form-control select-inline" name="ipAddress" id="ipAddress">
+                                <select class="form-control select-inline" name="ipAddress" id="ipAddress"<?php echo empty($rDNSIPs) ? ' disabled' : ''; ?>>
                                 <?php
+                                if(empty($rDNSIPs)){
+                                    echo '<option value="">No IPs available</option>';
+                                }
                                 foreach($rDNSIPs as $key => $item){
-                                    echo '<option value="'.$item.'">'.$item.'</option>';
+                                    echo '<option value="'.htmlspecialchars($item).'">'.htmlspecialchars($item).'</option>';
                                 }
                                 ?>
                             </select>
@@ -2996,7 +3026,7 @@ EOF
                 </table>
                 <div class="btn-container">
                     <input type="hidden" name="ipAddressId" value="<?php echo $ipAddressId ?>">
-                    <input id="btnSaveReverseDNS" type="submit" class="btn btn-primary" value="Update">
+                    <input id="btnSaveReverseDNS" type="submit" class="btn btn-primary" value="Update"<?php echo empty($rDNSIPs) ? ' disabled' : ''; ?>>
                 </div>
             </form>
             <script type="text/javascript">
@@ -3005,6 +3035,13 @@ EOF
                     var rsid = "<?php echo $rsServerId; ?>";
                     var ipAddressId = "<?php echo $ipAddressId; ?>";
 
+                    jQuery("select#ipBlock").change(function(){
+                        var newIpId = jQuery(this).val();
+                        if(newIpId && newIpId != ipAddressId){
+                            window.location.href = modulelink + "&action=reversedns&rsid=" + rsid + "&ipid=" + newIpId;
+                        }
+                    });
+
                     jQuery("select#ipAddress").change(function(){
 
                             var dd = $(this);
@@ -3012,6 +3049,10 @@ EOF
 
                             $('#rsError').html('');
                             $("form#frmrDNS input[name='rDNSRecord']").val('');
+
+                            if(!ipAddress){
+                                return;
+                            }
 
                             dd.attr('disabled',true);
 

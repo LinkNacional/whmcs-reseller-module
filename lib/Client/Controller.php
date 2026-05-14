@@ -399,8 +399,10 @@ class Controller{
 
         $error = '';
         $serviceId = $vars['sid'];
-        $ipAddressId = (isset($_GET['ipid']) ? $_GET['ipid'] : '');
+        $requestedIpAddressId = isset($_GET['ipid']) ? (int)$_GET['ipid'] : 0;
+        $ipAddressId = 0;
         $serverDetail = [];
+        $ipAddressList = [];
         $rDNSIPs = [];
 
 
@@ -418,27 +420,37 @@ class Controller{
             $serverDetail = $getServerResp['data']['server'];
             $ipAddressList = $getServerResp['data']['ipAddressList'];
 
-            //check has access of this ipaddress
-            $hasIPAccess = false;
-            foreach($ipAddressList as $ipData){
-                if($ipAddressId == $ipData['ipAddressId']){
-                    $hasIPAccess = true;
-                    break;
-                }
-            }
-
-            if($hasIPAccess === true){
-                //get rDNS IP List
-                $getReverseDNSIPResp = $apiObj->getReverseDNSIPs($ipAddressId);
-                if($getReverseDNSIPResp['success'] == true){
-                    $rDNSIPs = $getReverseDNSIPResp['data'];
-                }
-                else{
-                    $error = $getReverseDNSIPResp['errors'][0];
-                }
+            if(empty($ipAddressList)){
+                $error = "No IP addresses are assigned to this server.";
             }
             else{
-                $error = "No Access";
+                //if a specific ipid was requested, verify it belongs to this server
+                if($requestedIpAddressId > 0){
+                    foreach($ipAddressList as $ipData){
+                        if((int)$ipData['ipAddressId'] === $requestedIpAddressId){
+                            $ipAddressId = $requestedIpAddressId;
+                            break;
+                        }
+                    }
+                    if($ipAddressId === 0){
+                        $error = "The requested IP block is not assigned to this server.";
+                    }
+                }
+                else{
+                    //no ipid in URL — default to the first IP block on the server
+                    $ipAddressId = (int)$ipAddressList[0]['ipAddressId'];
+                }
+
+                if($ipAddressId > 0){
+                    //get rDNS IP List
+                    $getReverseDNSIPResp = $apiObj->getReverseDNSIPs($ipAddressId);
+                    if($getReverseDNSIPResp['success'] == true){
+                        $rDNSIPs = $getReverseDNSIPResp['data'];
+                    }
+                    else{
+                        $error = $getReverseDNSIPResp['errors'][0];
+                    }
+                }
             }
         }
         else{
@@ -458,6 +470,7 @@ class Controller{
                 'modulelink' => $modulelink,
                 'sid' => $vars['sid'],
                 'ipAddressId' => $ipAddressId,
+                'ipAddressList' => $ipAddressList,
                 'error' => $error,
                 'serverDetail' => $serverDetail,
                 'rDNSIPs' => $rDNSIPs
