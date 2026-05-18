@@ -318,6 +318,15 @@ function rspanel_output($vars)
     else if($action == 'setreversedns'){
         rspanel_setreversedns($vars);
     }
+    else if($action == 'assignddosip'){
+        rspanel_assignddosip($vars);
+    }
+    else if($action == 'removeddosip'){
+        rspanel_removeddosip($vars);
+    }
+    else if($action == 'getblockips'){
+        rspanel_getblockips($vars);
+    }
     else if($action == 'saveimportproductsetting'){
         rspanel_saveimportproductsetting($vars);
     }
@@ -957,6 +966,15 @@ function rspanel_clientarea($vars)
     else if($action == 'setreversedns'){
         rspanel_setreversedns($vars);
     }
+    else if($action == 'assignddosip'){
+        rspanel_assignddosip($vars);
+    }
+    else if($action == 'removeddosip'){
+        rspanel_removeddosip($vars);
+    }
+    else if($action == 'getblockips'){
+        rspanel_getblockips($vars);
+    }
 
 
     $dispatcher = new ClientDispatcher();
@@ -1511,6 +1529,171 @@ function rspanel_setreversedns($vars){
     }
     catch (Exception $e){
         logActivity("ReliableSite: Error in Get Reverse DNS {$e->getMessage()} ");
+    }
+}
+
+function rspanel_getblockips($vars){
+    try{
+        $success = 0;
+        $errors = [];
+        $ips = [];
+        $rsServerId = isset($vars['rsid']) ? (int)$vars['rsid'] : 0;
+        $ipAddressId = isset($_POST['ipAddressId']) ? (int)$_POST['ipAddressId'] : (isset($_GET['ipAddressId']) ? (int)$_GET['ipAddressId'] : 0);
+
+        if($rsServerId <= 0){
+            $errors[] = "Invalid Server Id";
+        }
+        elseif($ipAddressId <= 0){
+            $errors[] = "Invalid IP block";
+        }
+        else{
+            $rsAPIObj = rs_getAPIObj();
+            $getServerResp = $rsAPIObj->getServerDetails($rsServerId);
+            if($getServerResp['success'] == true){
+                $ipAddressList = $getServerResp['data']['ipAddressList'];
+
+                $blockOk = false;
+                foreach($ipAddressList as $ipData){
+                    if((int)$ipData['ipAddressId'] === $ipAddressId){
+                        $blockOk = true;
+                        break;
+                    }
+                }
+
+                if($blockOk){
+                    $resp = $rsAPIObj->getReverseDNSIPs($ipAddressId);
+                    if($resp['success'] == true){
+                        $success = 1;
+                        $ips = $resp['data'];
+                    }
+                    else{
+                        $errors = $resp['errors'];
+                    }
+                }
+                else{
+                    $errors[] = "The requested IP block is not assigned to this server";
+                }
+            }
+            else{
+                $errors = $getServerResp['errors'];
+            }
+        }
+
+        header('Content-Type: application/json');
+        echo json_encode(array('success' => $success, 'errors' => $errors, 'ips' => $ips));
+        exit();
+    }
+    catch (Exception $e){
+        logActivity("ReliableSite: Error in Get Block IPs {$e->getMessage()} ");
+    }
+}
+
+function rspanel_assignddosip($vars){
+    try{
+        $success = 0;
+        $errors = [];
+        $rsServerId = isset($vars['rsid']) ? (int)$vars['rsid'] : 0;
+        $profile = isset($_POST['profile']) ? $_POST['profile'] : '';
+        $ipInput = isset($_POST['ipInput']) ? trim($_POST['ipInput']) : '';
+
+        $dataSourceId = 0;
+        $profileId = 0;
+        if(strpos($profile, ':') !== false){
+            list($dataSourceId, $profileId) = explode(':', $profile, 2);
+            $dataSourceId = (int)$dataSourceId;
+            $profileId = (int)$profileId;
+        }
+
+        if($rsServerId <= 0){
+            $errors[] = "Invalid Server Id";
+        }
+        elseif($dataSourceId <= 0 || $profileId <= 0){
+            $errors[] = "Invalid profile selection";
+        }
+        elseif($ipInput === ''){
+            $errors[] = "Please select an IP";
+        }
+        else{
+            $rsAPIObj = rs_getAPIObj();
+            $getServerResp = $rsAPIObj->getServerDetails($rsServerId);
+
+            if($getServerResp['success'] == true){
+                $ipAddressList = $getServerResp['data']['ipAddressList'];
+
+                if(rs_ipBelongsToServer($ipInput, $ipAddressList)){
+                    $resp = $rsAPIObj->assignDDoSProfileIp($dataSourceId, $profileId, $ipInput);
+                    if($resp['success'] == true){
+                        $success = 1;
+                    }
+                    else{
+                        $errors = $resp['errors'];
+                    }
+                }
+                else{
+                    $errors[] = "The requested IP is not assigned to this server";
+                }
+            }
+            else{
+                $errors = $getServerResp['errors'];
+            }
+        }
+
+        header('Content-Type: application/json');
+        echo json_encode(array('success' => $success, 'errors' => $errors));
+        exit();
+    }
+    catch (Exception $e){
+        logActivity("ReliableSite: Error in Assign DDoS IP {$e->getMessage()} ");
+    }
+}
+
+function rspanel_removeddosip($vars){
+    try{
+        $success = 0;
+        $errors = [];
+        $rsServerId = isset($vars['rsid']) ? (int)$vars['rsid'] : 0;
+        $dataSourceId = isset($_POST['dataSourceId']) ? (int)$_POST['dataSourceId'] : 0;
+        $profileId = isset($_POST['profileId']) ? (int)$_POST['profileId'] : 0;
+        $ipId = isset($_POST['ipId']) ? (int)$_POST['ipId'] : 0;
+        $ipAddress = isset($_POST['ipAddress']) ? trim($_POST['ipAddress']) : '';
+
+        if($rsServerId <= 0){
+            $errors[] = "Invalid Server Id";
+        }
+        elseif($dataSourceId <= 0 || $profileId <= 0 || $ipId <= 0){
+            $errors[] = "Invalid request";
+        }
+        else{
+            $rsAPIObj = rs_getAPIObj();
+            $getServerResp = $rsAPIObj->getServerDetails($rsServerId);
+
+            if($getServerResp['success'] == true){
+                $ipAddressList = $getServerResp['data']['ipAddressList'];
+
+                if(rs_ipBelongsToServer($ipAddress, $ipAddressList)){
+                    $resp = $rsAPIObj->removeDDoSProfileIp($dataSourceId, $profileId, $ipId);
+                    if($resp['success'] == true){
+                        $success = 1;
+                    }
+                    else{
+                        $errors = $resp['errors'];
+                    }
+                }
+                else{
+                    $errors[] = "The requested IP is not assigned to this server";
+                }
+            }
+            else{
+                $errors = $getServerResp['errors'];
+            }
+        }
+
+        header('Content-Type: application/json');
+        echo json_encode(array('success' => $success, 'errors' => $errors));
+        exit();
+    }
+    catch (Exception $e){
+        logActivity("ReliableSite: Error in Remove DDoS IP {$e->getMessage()} ");
     }
 }
 

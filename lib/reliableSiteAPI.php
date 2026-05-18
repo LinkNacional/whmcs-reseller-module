@@ -140,6 +140,28 @@ class reliableSiteAPI{
         return $response;
     }
 
+    public function getDDoSProfiles(){
+        $response = $this->callAPI('DDoS/Profiles', []);
+
+        return $response;
+    }
+
+    public function assignDDoSProfileIp($dataSourceId, $profileId, $ipInput){
+        $request = [
+            'ipInput' => $ipInput
+        ];
+
+        $response = $this->callAPI("DDoS/Profiles/{$dataSourceId}/{$profileId}/AssignIp", $request, 'POST', true);
+
+        return $response;
+    }
+
+    public function removeDDoSProfileIp($dataSourceId, $profileId, $ipId){
+        $response = $this->callAPI("DDoS/Profiles/{$dataSourceId}/{$profileId}/Ips/{$ipId}", [], 'DELETE');
+
+        return $response;
+    }
+
     public function getServers($page, $showReassignServer = "true", $search = '', $filterField = ''){
         $request = [
             'page' => $page,
@@ -375,13 +397,18 @@ class reliableSiteAPI{
 
 
 
-    private function callAPI($endPoint, $request = [], $method = 'GET', $json = false){
+    //Default timeouts for interactive page calls. Sync flows use Inventory_API, which sets its own.
+    const DEFAULT_CONNECT_TIMEOUT = 5;
+    const DEFAULT_READ_TIMEOUT = 12;
+
+    private function callAPI($endPoint, $request = [], $method = 'GET', $json = false, $timeout = null){
 
 
         $response = [
             'success' => false,
             'data' => '',
-            'errors' => []
+            'errors' => [],
+            'httpCode' => 0
         ];
 
         if(empty($this->errors)){
@@ -409,10 +436,14 @@ class reliableSiteAPI{
                 $url .= '?'.http_build_query($request);
             }
 
+            $readTimeout = ($timeout === null) ? self::DEFAULT_READ_TIMEOUT : (int)$timeout;
+
             $ch = curl_init($url);
             curl_setopt($ch, CURLOPT_HTTPHEADER, $headers);
             curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
             curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
+            curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, self::DEFAULT_CONNECT_TIMEOUT);
+            curl_setopt($ch, CURLOPT_TIMEOUT, $readTimeout);
             if($method == 'POST'){
                 curl_setopt($ch, CURLOPT_POST, 1);
 
@@ -427,22 +458,35 @@ class reliableSiteAPI{
             //Execute the cURL request.
             $resp = curl_exec($ch);
             $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+            $curlErrNo = curl_errno($ch);
+            $curlErrMsg = curl_error($ch);
+            curl_close($ch);
 
-            // Check for any curl errors or an empty response
-            if(curl_error($ch)){
-                $response['success'] = false;
-                $response['errors'][] = curl_error($ch);
+            $response['httpCode'] = (int)$httpCode;
+            $parsedResponse = null;
+
+            if($curlErrNo){
+                if($curlErrNo === CURLE_OPERATION_TIMEDOUT){
+                    $response['errors'][] = "The ReliableSite API did not respond in time. Please try again in a moment.";
+                }
+                elseif($curlErrNo === CURLE_COULDNT_CONNECT || $curlErrNo === CURLE_COULDNT_RESOLVE_HOST){
+                    $response['errors'][] = "Unable to reach the ReliableSite API. Please try again shortly.";
+                }
+                else{
+                    $response['errors'][] = "ReliableSite API request failed. Please try again.";
+                }
 
                 logModuleCall(
                     'ReliableSite',
                     $endPoint,
                     $request,
-                    $response
+                    array_merge($response, ['curlError' => $curlErrMsg, 'curlErrNo' => $curlErrNo])
                 );
+
+                return $response;
             }
-            else{
-                $parsedResponse = json_decode($resp, true);
-            }
+
+            $parsedResponse = json_decode($resp, true);
 
             if(!$parsedResponse){
 
@@ -502,9 +546,6 @@ class reliableSiteAPI{
                     $parsedResponse
                 );
             }
-
-            // We're done with curl so we can release the resource now
-            curl_close($ch);
         }
         else{
              $response['errors'] = $this->errors;

@@ -478,6 +478,143 @@ class Controller{
         );
     }
 
+    public function ddosprofile($vars)
+    {
+        $modulelink = $vars['modulelink'];
+        $serviceId = $vars['sid'];
+        $errors = [];
+        $serverDetail = [];
+        $ipAddressList = [];
+        $serverProfiles = [];
+        $allowFlowspec = true;
+        $featureUnavailable = false;
+
+        $order = Capsule::table("mod_reliablesite_orders")
+            ->select('rsServerId')
+            ->where('hostingId', $serviceId)
+            ->first();
+
+        $apiObj = rs_getAPIObj();
+
+        $getServerResp = $apiObj->getServerDetails($order->rsServerId);
+        if($getServerResp['success'] == true){
+            $serverDetail = $getServerResp['data']['server'];
+            $ipAddressList = $getServerResp['data']['ipAddressList'];
+        }
+        else{
+            $errors = $getServerResp['errors'];
+        }
+
+        $profiles = [];
+        $data = [];
+        if(empty($errors)){
+            $profilesResp = $apiObj->getDDoSProfiles();
+            if($profilesResp['success'] == true){
+                $data = $profilesResp['data'];
+                if(isset($data['profiles']) && is_array($data['profiles'])){
+                    $profiles = $data['profiles'];
+                }
+            }
+            else{
+                $allowFlowspec = false;
+                $httpCode = isset($profilesResp['httpCode']) ? (int)$profilesResp['httpCode'] : 0;
+                //DDoS Profiles requires AllowFlowspecProfiles = true on the account.
+                if($httpCode === 0){
+                    //transient network/timeout error — not a feature conclusion
+                    $errors = $profilesResp['errors'];
+                }
+                elseif($httpCode === 401){
+                    $errors[] = "Could not authenticate with the ReliableSite API. Please try again later.";
+                }
+                else{
+                    $featureUnavailable = true;
+                    $errors[] = "DDoS Profiles are not enabled on this account.";
+                }
+            }
+        }
+
+        foreach($profiles as $profile){
+            $inner = isset($profile['profile']) && is_array($profile['profile']) ? $profile['profile'] : $profile;
+            $assignedIps = isset($profile['ips']) && is_array($profile['ips']) ? $profile['ips'] : [];
+
+            $serverAssigned = [];
+            foreach($assignedIps as $ipEntry){
+                $ipStr = isset($ipEntry['ipAddress']) ? $ipEntry['ipAddress'] : (isset($ipEntry['ip']) ? $ipEntry['ip'] : '');
+                if(rs_ipBelongsToServer($ipStr, $ipAddressList)){
+                    $serverAssigned[] = [
+                        'ipId' => isset($ipEntry['ipId']) ? $ipEntry['ipId'] : (isset($ipEntry['id']) ? $ipEntry['id'] : ''),
+                        'ip' => $ipStr,
+                    ];
+                }
+            }
+
+            $serverProfiles[] = [
+                'profileId' => isset($inner['id']) ? $inner['id'] : '',
+                'dataSourceId' => isset($profile['dataSourceId']) ? $profile['dataSourceId'] : '',
+                'name' => isset($inner['name']) ? $inner['name'] : 'Profile',
+                'dataCenterName' => isset($profile['dataCenterName']) ? $profile['dataCenterName'] : '',
+                'assignedIps' => $serverAssigned,
+            ];
+        }
+
+        //the assign dropdown is driven by THIS server's own IP blocks (the tab is server-scoped).
+        //myAvailableIps is only used to look up each block's datacenter for profile filtering.
+        $myAvailableIps = isset($data['myAvailableIps']) && is_array($data['myAvailableIps']) ? $data['myAvailableIps'] : [];
+        $assignableBlocks = [];
+        foreach($ipAddressList as $ipData){
+            $ipStr = isset($ipData['ipDescription']) ? trim($ipData['ipDescription']) : '';
+            if($ipStr === ''){
+                continue;
+            }
+            $dataCenterName = '';
+            foreach($myAvailableIps as $entry){
+                $availIp = isset($entry['ipAddress']) ? trim($entry['ipAddress']) : '';
+                if($availIp !== '' && rs_cidrInCidr($availIp, $ipStr)){
+                    $dataCenterName = isset($entry['dataCenterName']) ? $entry['dataCenterName'] : '';
+                    break;
+                }
+            }
+            $assignableBlocks[] = [
+                'value' => $ipStr,
+                'isCidr' => (strpos($ipStr, '/') !== false),
+                'ipAddressId' => (int)$ipData['ipAddressId'],
+                'dataCenterName' => $dataCenterName,
+            ];
+        }
+
+        //profile list as a JS-ready array for client-side location filtering
+        $profilesJson = json_encode(array_map(function($p){
+            return [
+                'value' => (int)$p['dataSourceId'].':'.(int)$p['profileId'],
+                'label' => $p['name'].($p['dataCenterName'] ? ' ('.$p['dataCenterName'].')' : ''),
+                'dc' => (string)$p['dataCenterName'],
+            ];
+        }, $serverProfiles));
+
+        return array(
+            'pagetitle' => 'DDoS Profile',
+            'breadcrumb' => array(
+                'clientarea.php?action=productdetails&id='.$vars['sid'] => 'Product Details',
+                'index.php?m=rspanel&sid='.$vars['sid'] => 'Manage Server',
+                'index.php?m=rspanel&action=ddosprofile&sid='.$vars['sid'] => 'DDoS Profile',
+            ),
+            'templatefile' => 'ddosprofile',
+            'requirelogin' => true,
+            'vars' => array(
+                'modulelink' => $modulelink,
+                'sid' => $vars['sid'],
+                'errors' => $errors,
+                'allowFlowspec' => $allowFlowspec,
+                'featureUnavailable' => $featureUnavailable,
+                'serverDetail' => $serverDetail,
+                'ipAddressList' => $ipAddressList,
+                'serverProfiles' => $serverProfiles,
+                'assignableBlocks' => $assignableBlocks,
+                'profilesJson' => $profilesJson,
+            ),
+        );
+    }
+
     public function noaccess($vars)
     {
         return array(

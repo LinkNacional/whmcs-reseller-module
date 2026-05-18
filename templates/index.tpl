@@ -210,6 +210,7 @@
                     {/foreach}
                 </select>
                 <a id="btnReverseDNS" class="btn btn-primary btn-sm" href="">Reverse DNS</a>
+                <a id="btnDDoSProfile" class="btn btn-primary btn-sm" href="{$modulelink}&action=ddosprofile&sid={$sid}">DDoS Profile</a>
             </div>
         </div>
                     

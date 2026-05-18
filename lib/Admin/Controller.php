@@ -1684,6 +1684,7 @@ EOF
                                     ?>
                                 </select>
                                 <a id="btnReverseDNS" class="btn btn-primary btn-sm" href="">Reverse DNS</a>
+                                <a id="btnDDoSProfile" class="btn btn-primary btn-sm" href="<?php echo $modulelink.'&action=ddosprofile&rsid='.$rsServerId; ?>">DDoS Profile</a>
                             </td>
 
                         </tr>
@@ -3135,6 +3136,379 @@ EOF
         }
         catch (Exception $e){
             logActivity("ReliableSite: Error in {$e->getMessage()} ");
+        }
+    }
+
+    function ddosprofile($vars){
+        try{
+            $modulelink = $vars['modulelink'];
+            $errors = [];
+
+            $rsServerId = isset($_REQUEST['rsid']) ? (int)$_REQUEST['rsid'] : 0;
+            $serverDetail = [];
+            $ipAddressList = [];
+            $profiles = [];
+            $allowFlowspec = true;
+
+            $apiObj = rs_getAPIObj();
+
+            $getServerResp = $apiObj->getServerDetails($rsServerId);
+            if($getServerResp['success'] == true){
+                $serverDetail = $getServerResp['data']['server'];
+                $ipAddressList = $getServerResp['data']['ipAddressList'];
+            }
+            else{
+                $errors = $getServerResp['errors'];
+            }
+
+            $featureUnavailable = false;
+            if(empty($errors)){
+                $profilesResp = $apiObj->getDDoSProfiles();
+                if($profilesResp['success'] == true){
+                    $data = $profilesResp['data'];
+                    if(isset($data['profiles']) && is_array($data['profiles'])){
+                        $profiles = $data['profiles'];
+                    }
+                    elseif(is_array($data)){
+                        $profiles = $data;
+                    }
+                }
+                else{
+                    $allowFlowspec = false;
+                    $httpCode = isset($profilesResp['httpCode']) ? (int)$profilesResp['httpCode'] : 0;
+                    //DDoS Profiles requires AllowFlowspecProfiles = true on the account.
+                    //A 403 (or any non-transient rejection) means the account does not have the feature.
+                    if($httpCode === 0){
+                        //transient network/timeout error — not a feature conclusion
+                        $errors = $profilesResp['errors'];
+                    }
+                    elseif($httpCode === 401){
+                        $errors[] = "Could not authenticate with the ReliableSite API. Please check the API key in the module settings.";
+                    }
+                    else{
+                        $featureUnavailable = true;
+                        $errors[] = "DDoS Profiles are not enabled on this ReliableSite account. Please contact ReliableSite to request access to FlowSpec profiles.";
+                    }
+                }
+            }
+
+            //pull profiles into a flat shape and filter assigned IPs to this server
+            $serverProfiles = [];
+            foreach($profiles as $profile){
+                $inner = isset($profile['profile']) && is_array($profile['profile']) ? $profile['profile'] : $profile;
+                $assignedIps = isset($profile['ips']) && is_array($profile['ips']) ? $profile['ips'] : [];
+
+                $serverAssigned = [];
+                foreach($assignedIps as $ipEntry){
+                    $ipStr = isset($ipEntry['ipAddress']) ? $ipEntry['ipAddress'] : (isset($ipEntry['ip']) ? $ipEntry['ip'] : '');
+                    if(rs_ipBelongsToServer($ipStr, $ipAddressList)){
+                        $serverAssigned[] = [
+                            'ipId' => isset($ipEntry['ipId']) ? $ipEntry['ipId'] : (isset($ipEntry['id']) ? $ipEntry['id'] : ''),
+                            'ip' => $ipStr,
+                        ];
+                    }
+                }
+
+                $serverProfiles[] = [
+                    'profileId' => isset($inner['id']) ? $inner['id'] : '',
+                    'dataSourceId' => isset($profile['dataSourceId']) ? $profile['dataSourceId'] : '',
+                    'name' => isset($inner['name']) ? $inner['name'] : 'Profile',
+                    'dataCenterName' => isset($profile['dataCenterName']) ? $profile['dataCenterName'] : '',
+                    'assignedIps' => $serverAssigned,
+                ];
+            }
+
+            //the assign dropdown is driven by THIS server's own IP blocks (the tab is server-scoped).
+            //myAvailableIps is only used to look up each block's datacenter for profile filtering.
+            $myAvailableIps = isset($data['myAvailableIps']) && is_array($data['myAvailableIps']) ? $data['myAvailableIps'] : [];
+            $assignableBlocks = [];
+            foreach($ipAddressList as $ipData){
+                $ipStr = isset($ipData['ipDescription']) ? trim($ipData['ipDescription']) : '';
+                if($ipStr === ''){
+                    continue;
+                }
+                //resolve this block's datacenter from the account's available-IP list, if known
+                $dataCenterName = '';
+                foreach($myAvailableIps as $entry){
+                    $availIp = isset($entry['ipAddress']) ? trim($entry['ipAddress']) : '';
+                    if($availIp !== '' && rs_cidrInCidr($availIp, $ipStr)){
+                        $dataCenterName = isset($entry['dataCenterName']) ? $entry['dataCenterName'] : '';
+                        break;
+                    }
+                }
+                $assignableBlocks[] = [
+                    'value' => $ipStr,
+                    'isCidr' => (strpos($ipStr, '/') !== false),
+                    'ipAddressId' => (int)$ipData['ipAddressId'],
+                    'dataCenterName' => $dataCenterName,
+                ];
+            }
+
+            ?>
+            <?php echo rs_adminNavTabs($modulelink, 'servers'); ?>
+            <?php echo rs_adminServerNavTabs($modulelink, $rsServerId, 'ddosprofile'); ?>
+            <h2>DDoS Profile</h2>
+
+            <?php
+            if($featureUnavailable){
+                echo '<div class="alert alert-info">'.htmlspecialchars($errors[0]).'</div>';
+            }
+            elseif(!empty($errors)){
+                foreach($errors as $error){
+                    echo '<div class="alert alert-danger">'.htmlspecialchars($error).'</div>';
+                }
+            }
+
+            if($allowFlowspec && !empty($serverDetail)){
+            ?>
+            <div id="rsError"></div>
+            <table class="form" width="100%">
+                <tbody>
+                    <tr>
+                        <td class="fieldlabel">Server Name</td>
+                        <td class="fieldarea"><?php echo htmlspecialchars($serverDetail['serverLabel']); ?></td>
+                    </tr>
+                </tbody>
+            </table>
+
+            <h3>Assign IP to Profile</h3>
+            <?php if(empty($serverProfiles)){ ?>
+                <div class="alert alert-info">No FlowSpec profiles are available on this account.</div>
+            <?php } elseif(empty($assignableBlocks)){ ?>
+                <div class="alert alert-info">This server has no IP addresses.</div>
+            <?php } else { ?>
+                <form id="frmAssignDDoS" method="post" action="<?php echo $modulelink ?>&action=assignddosip&rsid=<?php echo $rsServerId ?>">
+                    <table class="form" width="100%">
+                        <tbody>
+                            <tr>
+                                <td class="fieldlabel">Subnet / IP</td>
+                                <td class="fieldarea">
+                                    <select class="form-control select-inline" name="block" id="ddosBlock">
+                                        <?php foreach($assignableBlocks as $b){
+                                            $dc = isset($b['dataCenterName']) ? $b['dataCenterName'] : '';
+                                            echo '<option value="'.htmlspecialchars($b['value']).'" data-iscidr="'.($b['isCidr'] ? '1' : '0').'" data-ipaddressid="'.(int)$b['ipAddressId'].'" data-datacenter="'.htmlspecialchars($dc).'">'.htmlspecialchars($b['value']).'</option>';
+                                        } ?>
+                                    </select>
+                                    <span class="help-block">Only subnets/IPs on this server are shown.</span>
+                                </td>
+                            </tr>
+                            <tr>
+                                <td class="fieldlabel">Profile</td>
+                                <td class="fieldarea">
+                                    <select class="form-control select-inline" name="profile" id="ddosProfile"></select>
+                                    <span class="help-block" id="ddosProfileNote"></span>
+                                </td>
+                            </tr>
+                            <tr id="ddosScopeRow">
+                                <td class="fieldlabel">Scope</td>
+                                <td class="fieldarea">
+                                    <label style="margin-right:14px;"><input type="radio" name="scope" value="subnet" checked> Entire subnet</label>
+                                    <label><input type="radio" name="scope" value="single"> Single IP within this subnet</label>
+                                </td>
+                            </tr>
+                            <tr id="ddosSingleIpRow" style="display:none;">
+                                <td class="fieldlabel">IP</td>
+                                <td class="fieldarea">
+                                    <select class="form-control select-inline" name="singleIp" id="ddosSingleIp"></select>
+                                </td>
+                            </tr>
+                            <input type="hidden" name="ipInput" id="ddosIpInput" value="">
+                        </tbody>
+                    </table>
+                    <div class="btn-container">
+                        <input id="btnAssignDDoS" type="submit" class="btn btn-primary" value="Assign">
+                    </div>
+                </form>
+            <?php } ?>
+
+            <h3>Currently Assigned IPs on this Server</h3>
+            <table class="table table-list dataTable no-footer">
+                <thead>
+                    <tr>
+                        <th>Profile</th>
+                        <th>IP</th>
+                        <th class="text-center">Action</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <?php
+                    $rows = 0;
+                    foreach($serverProfiles as $p){
+                        foreach($p['assignedIps'] as $entry){
+                            $rows++;
+                            ?>
+                            <tr>
+                                <td><?php echo htmlspecialchars($p['name']); ?></td>
+                                <td><?php echo htmlspecialchars($entry['ip']); ?></td>
+                                <td class="text-center">
+                                    <form method="post" action="<?php echo $modulelink ?>&action=removeddosip&rsid=<?php echo $rsServerId ?>" class="frmRemoveDDoS" style="display:inline;">
+                                        <input type="hidden" name="dataSourceId" value="<?php echo (int)$p['dataSourceId']; ?>">
+                                        <input type="hidden" name="profileId" value="<?php echo (int)$p['profileId']; ?>">
+                                        <input type="hidden" name="ipId" value="<?php echo htmlspecialchars($entry['ipId']); ?>">
+                                        <input type="hidden" name="ipAddress" value="<?php echo htmlspecialchars($entry['ip']); ?>">
+                                        <button type="submit" class="btn btn-danger btn-sm">Remove</button>
+                                    </form>
+                                </td>
+                            </tr>
+                            <?php
+                        }
+                    }
+                    if($rows === 0){
+                        echo '<tr><td colspan="3" class="text-center">No DDoS profile assignments for this server.</td></tr>';
+                    }
+                    ?>
+                </tbody>
+            </table>
+
+            <script type="text/javascript">
+                jQuery(document).ready(function(){
+                    var modulelink = "<?php echo $modulelink ?>";
+                    var rsid = "<?php echo $rsServerId; ?>";
+                    var rsProfiles = <?php echo json_encode(array_map(function($p){
+                        return [
+                            'value' => (int)$p['dataSourceId'].':'.(int)$p['profileId'],
+                            'label' => $p['name'].($p['dataCenterName'] ? ' ('.$p['dataCenterName'].')' : ''),
+                            'dc' => (string)$p['dataCenterName'],
+                        ];
+                    }, $serverProfiles)); ?>;
+
+                    function filterProfiles(){
+                        var dc = jQuery('#ddosBlock option:selected').attr('data-datacenter') || '';
+                        var known = dc !== '' && dc.toLowerCase() !== 'unknown';
+                        var $profile = jQuery('#ddosProfile');
+                        var prev = $profile.val();
+                        $profile.empty();
+                        var shown = 0;
+                        jQuery.each(rsProfiles, function(_, p){
+                            if(known && p.dc !== dc){ return; }
+                            $profile.append(jQuery('<option>').val(p.value).text(p.label));
+                            shown++;
+                        });
+                        if(prev && $profile.find('option[value="' + prev + '"]').length){
+                            $profile.val(prev);
+                        }
+                        if(shown === 0){
+                            $profile.append(jQuery('<option>').val('').text('No profiles available for this location'));
+                        }
+                        jQuery('#ddosProfileNote').text(
+                            known ? ('Showing profiles for ' + dc + '.') : 'Location unknown — showing all profiles.'
+                        );
+                    }
+
+                    function postJson(form){
+                        var $form = jQuery(form);
+                        var $btn = $form.find('button[type=submit], input[type=submit]');
+                        var oldVal = $btn.is('input') ? $btn.val() : $btn.text();
+                        $btn.attr('disabled', true);
+                        if($btn.is('input')) $btn.val('Working...'); else $btn.text('Working...');
+                        jQuery('#rsError').html('');
+
+                        jQuery.ajax({
+                            url: $form.attr('action'),
+                            method: 'post',
+                            data: $form.serialize()
+                        }).done(function(result){
+                            if(result.success == 1){
+                                window.location.reload();
+                            }
+                            else if(result.errors){
+                                var err = '<div class="alert alert-danger"><ul><li>';
+                                err += result.errors.join('</li><li>');
+                                err += '</li></ul></div>';
+                                jQuery('#rsError').html(err);
+                                $btn.attr('disabled', false);
+                                if($btn.is('input')) $btn.val(oldVal); else $btn.text(oldVal);
+                            }
+                            else{
+                                alert('Something went wrong');
+                                $btn.attr('disabled', false);
+                                if($btn.is('input')) $btn.val(oldVal); else $btn.text(oldVal);
+                            }
+                        });
+                    }
+
+                    function refreshScopeUI(){
+                        var $sel = jQuery('#ddosBlock option:selected');
+                        var isCidr = $sel.attr('data-iscidr') === '1';
+                        if(isCidr){
+                            jQuery('#ddosScopeRow').show();
+                        }
+                        else{
+                            jQuery('#ddosScopeRow').hide();
+                            jQuery('input[name=scope][value=subnet]').prop('checked', true);
+                        }
+                        applyScope();
+                    }
+
+                    function applyScope(){
+                        var scope = jQuery('input[name=scope]:checked').val() || 'subnet';
+                        if(scope === 'single'){
+                            jQuery('#ddosSingleIpRow').show();
+                            loadSingleIps();
+                        }
+                        else{
+                            jQuery('#ddosSingleIpRow').hide();
+                        }
+                    }
+
+                    function loadSingleIps(){
+                        var $sel = jQuery('#ddosBlock option:selected');
+                        var ipAddressId = $sel.attr('data-ipaddressid');
+                        var $target = jQuery('#ddosSingleIp');
+                        $target.html('<option value="">Loading...</option>').prop('disabled', true);
+
+                        jQuery.ajax({
+                            url: modulelink + '&action=getblockips&rsid=' + rsid,
+                            method: 'post',
+                            data: { ipAddressId: ipAddressId }
+                        }).done(function(result){
+                            $target.empty();
+                            if(result.success == 1 && result.ips && result.ips.length){
+                                jQuery.each(result.ips, function(_, ip){
+                                    $target.append('<option value="' + ip + '">' + ip + '</option>');
+                                });
+                                $target.prop('disabled', false);
+                            }
+                            else{
+                                $target.append('<option value="">No IPs available</option>');
+                            }
+                        });
+                    }
+
+                    jQuery('#ddosBlock').change(function(){
+                        refreshScopeUI();
+                        filterProfiles();
+                    });
+                    jQuery('input[name=scope]').change(applyScope);
+                    refreshScopeUI();
+                    filterProfiles();
+
+                    jQuery('#frmAssignDDoS').submit(function(e){
+                        e.preventDefault();
+                        var scope = jQuery('input[name=scope]:checked').val() || 'subnet';
+                        var blockVal = jQuery('#ddosBlock').val();
+                        var ipInput = (scope === 'single') ? jQuery('#ddosSingleIp').val() : blockVal;
+                        if(!ipInput){
+                            jQuery('#rsError').html('<div class="alert alert-danger">Please choose an IP.</div>');
+                            return;
+                        }
+                        jQuery('#ddosIpInput').val(ipInput);
+                        postJson(this);
+                    });
+
+                    jQuery('.frmRemoveDDoS').submit(function(e){
+                        e.preventDefault();
+                        if(!confirm('Remove this IP from the DDoS profile?')) return;
+                        postJson(this);
+                    });
+                });
+            </script>
+            <?php
+            }
+        }
+        catch (\Throwable $e){
+            logActivity("ReliableSite: Error in DDoS Profile {$e->getMessage()} at {$e->getFile()}:{$e->getLine()}");
+            echo '<div class="alert alert-danger">DDoS Profile page error: '.htmlspecialchars($e->getMessage()).' ('.htmlspecialchars(basename($e->getFile())).':'.(int)$e->getLine().')</div>';
         }
     }
 

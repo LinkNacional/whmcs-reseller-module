@@ -555,6 +555,7 @@ function rs_adminServerNavTabs($modulelink, $rsServerId, $currentAction)
         'bwstats' => ['label' => 'Bandwidth', 'icon' => 'fa-area-chart'],
         'backupstorage' => ['label' => 'Backup Storage', 'icon' => 'fa-hdd-o'],
         'reversedns' => ['label' => 'Reverse DNS', 'icon' => 'fa-exchange'],
+        'ddosprofile' => ['label' => 'DDoS Profile', 'icon' => 'fa-shield'],
     ];
 
     $html = '<ul class="nav nav-tabs admin-tabs" style="margin-bottom:15px;">';
@@ -566,4 +567,75 @@ function rs_adminServerNavTabs($modulelink, $rsServerId, $currentAction)
     $html .= '</ul>';
 
     return $html;
+}
+
+/**
+ * Parse an IPv4 address or CIDR into [network_long, mask_bits].
+ * Returns null on parse failure. Plain IPs are treated as /32.
+ */
+function rs_parseCidr($input)
+{
+    $input = trim((string)$input);
+    if ($input === '') {
+        return null;
+    }
+    if (strpos($input, '/') === false) {
+        $ip = $input;
+        $mask = 32;
+    } else {
+        list($ip, $mask) = explode('/', $input, 2);
+        $mask = (int)$mask;
+    }
+    if ($mask < 0 || $mask > 32) {
+        return null;
+    }
+    $ipLong = ip2long($ip);
+    if ($ipLong === false) {
+        return null;
+    }
+    return [$ipLong, $mask];
+}
+
+/**
+ * Returns true if range $a is fully contained within range $b.
+ * Both inputs may be a single IPv4 or a CIDR (/0–/32).
+ */
+function rs_cidrInCidr($a, $b)
+{
+    $pa = rs_parseCidr($a);
+    $pb = rs_parseCidr($b);
+    if ($pa === null || $pb === null) {
+        return false;
+    }
+    list($aNet, $aMask) = $pa;
+    list($bNet, $bMask) = $pb;
+    if ($aMask < $bMask) {
+        return false; // $a is larger than $b
+    }
+    if ($bMask === 0) {
+        return true;
+    }
+    $maskLong = -1 << (32 - $bMask);
+    return (($aNet & $maskLong) === ($bNet & $maskLong));
+}
+
+/**
+ * Returns true if $ip (single IP or CIDR) is contained within any of the
+ * server's IP blocks in $serverIpAddressList (from getServerDetails).
+ */
+function rs_ipBelongsToServer($ip, $serverIpAddressList)
+{
+    if (empty($ip) || empty($serverIpAddressList)) {
+        return false;
+    }
+    foreach ($serverIpAddressList as $ipData) {
+        $cidr = isset($ipData['ipDescription']) ? trim($ipData['ipDescription']) : '';
+        if ($cidr === '') {
+            continue;
+        }
+        if (rs_cidrInCidr($ip, $cidr)) {
+            return true;
+        }
+    }
+    return false;
 }
