@@ -7,25 +7,71 @@ use WHMCS\Database\Capsule;
  */
 class Controller{
 
+    /**
+     * Manage Server shell.
+     *
+     * Renders the tabbed page shell instantly — no ReliableSite API calls.
+     * Each tab's data is fetched on demand via action=tab (see overview()
+     * and the other tab methods below).
+     */
     public function index($vars)
     {
-
-        // Get common module parameters
         $modulelink = $vars['modulelink']; // eg. addonmodules.php?module=addonmodule
+
+        $error = '';
+        $serviceId = $vars['sid'];
+        $serverName = '';
+
+        $order = Capsule::table("mod_reliablesite_orders")
+            ->select('rsServerName')
+            ->where('hostingId', $serviceId)
+            ->first();
+
+        if($order){
+            $serverName = $order->rsServerName;
+        }
+        else{
+            $error = "No Server Assigned";
+        }
+
+        return array(
+            'pagetitle' => 'Manage Server',
+            'breadcrumb' => array(
+                'clientarea.php?action=productdetails&id='.$vars['sid'] => 'Product Details',
+                'index.php?m=rspanel&sid='.$vars['sid'] => 'Manage Server',
+            ),
+            'templatefile' => 'index',
+            'requirelogin' => true, // Set true to restrict access to authenticated client users
+            'vars' => array(
+                'modulelink' => $modulelink,
+                'sid' => $vars['sid'],
+                'error' => $error,
+                'serverName' => $serverName,
+            ),
+        );
+    }
+
+    /**
+     * Overview tab — server details, IP assignment and power controls.
+     *
+     * Holds the API logic that previously lived in index(); reached via
+     * action=tab&tab=overview.
+     */
+    public function overview($vars)
+    {
+        $modulelink = $vars['modulelink'];
 
         $error = '';
         $serviceId = $vars['sid'];
         $serverDetail = [];
         $ipAddressList = [];
 
-         $order = Capsule::table("mod_reliablesite_orders")
+        $order = Capsule::table("mod_reliablesite_orders")
             ->select('rsServerId')
             ->where('hostingId', $serviceId)
             ->first();
 
         if($order){
-
-            //get server details
             $apiObj = rs_getAPIObj();
             $getServerResp = $apiObj->getServerDetails($order->rsServerId);
 
@@ -43,12 +89,8 @@ class Controller{
 
         return array(
             'pagetitle' => 'Manage Server',
-            'breadcrumb' => array(
-                'clientarea.php?action=productdetails&id='.$vars['sid'] => 'Product Details',
-                'index.php?m=rspanel&sid='.$vars['sid'] => 'Manage Server',
-            ),
-            'templatefile' => 'index',
-            'requirelogin' => true, // Set true to restrict access to authenticated client users
+            'templatefile' => 'tab_overview',
+            'requirelogin' => true,
             'vars' => array(
                 'modulelink' => $modulelink,
                 'sid' => $vars['sid'],
@@ -255,6 +297,15 @@ class Controller{
 
         $apiObj = rs_getAPIObj();
 
+        //30-day totals shown below the chart (used by the template)
+        $bandwidthUsed = null;
+        $bandwidthAllowed = null;
+        $detailResp = $apiObj->getServerDetails($order->rsServerId);
+        if($detailResp['success'] == true){
+            $bandwidthUsed = $detailResp['data']['server']['bandwidthUsed'];
+            $bandwidthAllowed = $detailResp['data']['server']['bandwidthAllowed'];
+        }
+
         //get Bandwith Graph
         $getBandwidthResp = $apiObj->GetBandwidthGraph($order->rsServerId, $period, $timezoneOffset);
 
@@ -309,7 +360,9 @@ class Controller{
                 'error' => $error,
                 'serverName' => $order->rsServerName,
                 'chartTitle' => $chartTitle,
-                'chartData' => json_encode($chartData)
+                'chartData' => json_encode($chartData),
+                'bandwidthUsed' => $bandwidthUsed,
+                'bandwidthAllowed' => $bandwidthAllowed,
             ),
         );
     }

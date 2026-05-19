@@ -2,6 +2,21 @@
 use WHMCS\Database\Capsule;
 
 require_once __DIR__ . '/lib/helper.php';
+
+// Load the reseller-panel CSS/JS once, only on the module's client-area pages.
+add_hook('ClientAreaHeadOutput', 1, function($vars) {
+    if (!isset($_GET['m']) || $_GET['m'] !== 'rspanel') {
+        return '';
+    }
+
+    $base = 'modules/addons/rspanel/templates';
+    $cssVer = @filemtime(__DIR__ . '/templates/css/rspanel.css') ?: 1;
+    $jsVer = @filemtime(__DIR__ . '/templates/js/rspanel.js') ?: 1;
+
+    return '<link rel="stylesheet" type="text/css" href="' . $base . '/css/rspanel.css?v=' . $cssVer . '">'
+         . '<script src="' . $base . '/js/rspanel.js?v=' . $jsVer . '"></script>';
+});
+
 add_hook('ClientAreaProductDetailsOutput', 1, function($service) {
     if (!is_null($service)) {
 
@@ -15,19 +30,16 @@ add_hook('ClientAreaProductDetailsOutput', 1, function($service) {
                         ->first();
 
             if($order && !empty($order->rsServerId)){
+                $productName = htmlspecialchars($service['service']->product->name, ENT_QUOTES);
                 $html = "<div class='card'>"
-                        . "<div class='card-body'>"
-                        . "<h4>Manage Server</h4>"
-                        ."<div class='row'>
-                                        <div class='col-sm-5 text-right'>
-                                            <strong>{$service['service']->product->name}</strong>
-                                        </div>
-                                        <div class='col-sm-7 text-left'>
-                                            <a class='btn btn-primary' href='index.php?m=rspanel&sid={$hostingId}'>Manage Server</a>
-                                        </div>
-                                    </div>"
-                        . ""
-                        . "</div>";
+                        . "<div class='card-body extra-padding'>"
+                        . "<div class='d-flex align-items-center justify-content-between flex-wrap'>"
+                        . "<div><h4 class='mb-1'><i class='fas fa-server'></i> Manage Server</h4>"
+                        . "<span class='text-muted'>{$productName}</span></div>"
+                        . "<a class='btn btn-primary' href='index.php?m=rspanel&sid={$hostingId}'>"
+                        . "<i class='fas fa-cog'></i> Manage Server</a>"
+                        . "</div>"
+                        . "</div></div>";
 
                 return $html;
             }

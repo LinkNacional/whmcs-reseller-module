@@ -31,7 +31,7 @@ function rspanel_config()
         'description' => 'Reseller module to manage ReliableSite dedicated servers.',
         'author' => 'ReliableSite.Net LLC',
         'language' => 'english',
-        'version' => '5.7',
+        'version' => '6.0',
         'fields' => [
             'apiKey' => [
                 'FriendlyName' => 'API Key',
@@ -932,6 +932,29 @@ function rspanel_clientarea($vars)
     }
 
 
+
+    // AJAX tab fragment — render only the requested tab's template, no chrome.
+    if($action === 'tab'){
+        $tabMap = array(
+            'overview'  => 'overview',
+            'os'        => 'manageos',
+            'kvm'       => 'managekvm',
+            'bandwidth' => 'bwstats',
+            'backup'    => 'backupstorage',
+            'rdns'      => 'reversedns',
+            'ddos'      => 'ddosprofile',
+        );
+        $tab = isset($_REQUEST['tab']) ? $_REQUEST['tab'] : 'overview';
+        $method = isset($tabMap[$tab]) ? $tabMap[$tab] : 'overview';
+
+        $dispatcher = new ClientDispatcher();
+        $page = $dispatcher->dispatch($method, $vars);
+
+        if(is_array($page) && isset($page['templatefile'])){
+            echo rspanel_renderTemplate($page['templatefile'], isset($page['vars']) ? $page['vars'] : array());
+        }
+        exit;
+    }
 
     if($action == 'installos'){
         rspanel_installos($vars);

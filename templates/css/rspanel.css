@@ -1,0 +1,231 @@
+/* ReliableSite reseller module — client area UI
+   Theme-native polish layer. Colours/buttons come from the active WHMCS
+   theme's Bootstrap variables; this file only adds layout, skeletons,
+   toasts and a lightweight confirm modal. */
+
+/* ---- Layout ---------------------------------------------------------- */
+.rs-panel .rs-header {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px 14px;
+    margin-bottom: 18px;
+}
+.rs-panel .rs-header h3 {
+    margin: 0;
+    font-weight: 600;
+}
+.rs-panel .rs-header .rs-server-name {
+    color: #6c757d;
+    font-weight: 400;
+}
+.rs-panel .rs-header-actions {
+    margin-left: auto;
+    display: flex;
+    gap: 8px;
+}
+
+/* Tab strip — uses theme nav-tabs styling, just spacing + icons */
+.rs-panel .nav-tabs {
+    margin-bottom: 20px;
+    flex-wrap: wrap;
+}
+.rs-panel .nav-tabs .nav-link {
+    cursor: pointer;
+    border: 0;
+    border-bottom: 2px solid transparent;
+    color: #6c757d;
+    padding: 10px 16px;
+    font-weight: 500;
+}
+.rs-panel .nav-tabs .nav-link:hover {
+    border-bottom-color: rgba(0, 0, 0, .15);
+    color: inherit;
+}
+.rs-panel .nav-tabs .nav-link.active {
+    border-bottom-color: currentColor;
+    background: transparent;
+}
+.rs-panel .nav-tabs .nav-link i {
+    margin-right: 6px;
+}
+
+/* Definition-list rows replacing the old col-sm-3 / strong markup */
+.rs-dl {
+    margin: 0;
+}
+.rs-dl > div {
+    display: flex;
+    flex-wrap: wrap;
+    padding: 7px 0;
+    border-bottom: 1px solid rgba(0, 0, 0, .05);
+}
+.rs-dl > div:last-child {
+    border-bottom: 0;
+}
+.rs-dl dt {
+    flex: 0 0 220px;
+    max-width: 220px;
+    font-weight: 600;
+    margin: 0;
+}
+.rs-dl dd {
+    flex: 1 1 260px;
+    margin: 0;
+}
+@media (max-width: 575px) {
+    .rs-dl dt { flex-basis: 100%; max-width: 100%; }
+}
+
+.rs-section-title {
+    font-weight: 600;
+    margin: 22px 0 4px;
+}
+.rs-section-title:first-child {
+    margin-top: 0;
+}
+
+.rs-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 4px;
+}
+
+/* ---- Skeleton loader ------------------------------------------------- */
+.rs-skeleton {
+    padding: 4px 0;
+}
+.rs-skel-line {
+    height: 14px;
+    border-radius: 4px;
+    background: linear-gradient(90deg, rgba(0,0,0,.06) 25%, rgba(0,0,0,.12) 37%, rgba(0,0,0,.06) 63%);
+    background-size: 400% 100%;
+    animation: rs-shimmer 1.4s ease infinite;
+}
+.rs-skel-title {
+    width: 240px;
+    height: 22px;
+    margin-bottom: 22px;
+}
+.rs-skel-row {
+    display: flex;
+    gap: 24px;
+    padding: 9px 0;
+}
+.rs-skel-label { flex: 0 0 200px; }
+.rs-skel-value { flex: 1 1 auto; max-width: 320px; }
+@keyframes rs-shimmer {
+    0%   { background-position: 100% 0; }
+    100% { background-position: -100% 0; }
+}
+
+/* ---- Toasts ---------------------------------------------------------- */
+.rs-toast-container {
+    position: fixed;
+    top: 20px;
+    right: 20px;
+    z-index: 10800;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    max-width: 360px;
+}
+.rs-toast {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 12px 14px;
+    border-radius: 6px;
+    background: #fff;
+    color: #2b2b2b;
+    box-shadow: 0 6px 24px rgba(0, 0, 0, .18);
+    border-left: 4px solid #6c757d;
+    opacity: 0;
+    transform: translateX(24px);
+    transition: opacity .25s ease, transform .25s ease;
+}
+.rs-toast.rs-toast-show {
+    opacity: 1;
+    transform: translateX(0);
+}
+.rs-toast i { margin-top: 2px; }
+.rs-toast span { flex: 1 1 auto; white-space: pre-line; word-break: break-word; }
+.rs-toast-success { border-left-color: #28a745; }
+.rs-toast-success i { color: #28a745; }
+.rs-toast-danger  { border-left-color: #dc3545; }
+.rs-toast-danger i  { color: #dc3545; }
+.rs-toast-warning { border-left-color: #ffc107; }
+.rs-toast-warning i { color: #e0a800; }
+.rs-toast-info    { border-left-color: #17a2b8; }
+.rs-toast-info i    { color: #17a2b8; }
+.rs-toast-close {
+    border: 0;
+    background: transparent;
+    font-size: 18px;
+    line-height: 1;
+    cursor: pointer;
+    color: #adb5bd;
+    padding: 0;
+}
+.rs-toast-close:hover { color: #6c757d; }
+
+/* ---- Confirm modal --------------------------------------------------- */
+.rs-modal {
+    display: none;
+    position: fixed;
+    inset: 0;
+    z-index: 10900;
+    background: rgba(0, 0, 0, .5);
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+}
+.rs-modal.rs-modal-show { display: flex; }
+.rs-modal-dialog {
+    background: #fff;
+    border-radius: 8px;
+    max-width: 440px;
+    width: 100%;
+    box-shadow: 0 12px 40px rgba(0, 0, 0, .3);
+    overflow: hidden;
+}
+.rs-modal-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 14px 18px;
+    border-bottom: 1px solid rgba(0, 0, 0, .08);
+    font-weight: 600;
+}
+.rs-modal-close {
+    border: 0;
+    background: transparent;
+    font-size: 22px;
+    line-height: 1;
+    cursor: pointer;
+    color: #adb5bd;
+}
+.rs-modal-body { padding: 18px; }
+.rs-modal-footer {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    padding: 12px 18px;
+    border-top: 1px solid rgba(0, 0, 0, .08);
+}
+
+/* ---- Misc ------------------------------------------------------------ */
+.rs-empty {
+    text-align: center;
+    color: #868e96;
+    padding: 26px 10px;
+}
+.rs-panel .table td,
+.rs-panel .table th { vertical-align: middle; }
+
+/* dark-theme nicety: keep toasts/modal readable on dark client themes */
+@media (prefers-color-scheme: dark) {
+    .rs-toast { background: #2b2f33; color: #e8e8e8; }
+    .rs-modal-dialog { background: #2b2f33; color: #e8e8e8; }
+}

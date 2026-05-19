@@ -6,6 +6,9 @@ class reliableSiteAPI{
 
     private $errors = [];
 
+    /** Per-request cache of getServerDetails() responses, keyed by server id. */
+    private static $serverDetailsCache = [];
+
     /**
      * Constructor.
      *
@@ -182,7 +185,15 @@ class reliableSiteAPI{
 
     public function getServerDetails($serverId){
 
+        // Several tabs request the same server within one page request;
+        // cache the response so only the first call hits the API.
+        if(isset(self::$serverDetailsCache[$serverId])){
+            return self::$serverDetailsCache[$serverId];
+        }
+
         $response = $this->callAPI('Server/'.$serverId);
+
+        self::$serverDetailsCache[$serverId] = $response;
 
         return $response;
     }

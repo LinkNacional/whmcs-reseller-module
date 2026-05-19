@@ -28,6 +28,30 @@ function rs_getAPIObj(){
     return $apiObj;
 }
 
+/**
+ * Render a module Smarty template to a string.
+ *
+ * Used to return tab fragments for AJAX requests without the surrounding
+ * WHMCS client-area chrome.
+ *
+ * @param string $templateFile Template name without the .tpl extension
+ * @param array  $vars         Variables assigned to the template
+ *
+ * @return string Rendered HTML
+ */
+function rspanel_renderTemplate($templateFile, array $vars = array())
+{
+    $templateDir = __DIR__ . '/../templates';
+    $compileDir = (defined('ROOTDIR') ? ROOTDIR : __DIR__ . '/../../../..') . '/templates_c';
+
+    $smarty = new Smarty();
+    $smarty->setTemplateDir($templateDir);
+    $smarty->setCompileDir($compileDir);
+    $smarty->assign($vars);
+
+    return $smarty->fetch($templateFile . '.tpl');
+}
+
 function rs_getAPIToken(){
     try{
 
