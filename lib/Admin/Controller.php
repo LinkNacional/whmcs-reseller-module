@@ -3529,6 +3529,15 @@ EOF
                 $importMarginType = 'percentage';
             }
 
+            // Separate margin for config options (IPs, DDoS profiles, rDNS, etc.).
+            // Mode 'custom' uses its own value/type; anything else inherits the server margin.
+            $importConfigMarginMode = rsGetSettings('import_config_margin_mode') === 'custom' ? 'custom' : 'inherit';
+            $importConfigProfitMargin = rsGetSettings('import_config_profit_margin');
+            $importConfigMarginType = rsGetSettings('import_config_margin_type');
+            if ($importConfigMarginType !== 'fixed') {
+                $importConfigMarginType = 'percentage';
+            }
+
             $importCurrencyCode = rsGetSettings('import_currency_code');
 
             $importCurrencyCode = explode(',', $importCurrencyCode);
@@ -3652,6 +3661,46 @@ EOF
                                                     Flat USD amount added to each imported price. Use a negative value to discount. Set to 0 to import at cost.
                                                 <?php else: ?>
                                                     Percentage markup applied to each imported price. Use a negative value to discount. Set to 0 to import at cost.
+                                                <?php endif; ?>
+                                            </span>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="row">
+                                    <div class="col-md-12">
+                                        <div class="form-group">
+                                            <div class="checkbox">
+                                                <label>
+                                                    <input type="checkbox" id="import_config_margin_mode" name="import_config_margin_mode" value="custom" <?php echo $importConfigMarginMode === 'custom' ? 'checked' : ''; ?>>
+                                                    Use a separate margin for config options
+                                                </label>
+                                            </div>
+                                            <span class="help-block">
+                                                Config options (additional IPs, DDoS profiles, rDNS, etc.) use the same margin as servers by default. Enable this to apply their own markup &mdash; for example 0% so add-ons are not inflated by the server margin and made to look overpriced.
+                                            </span>
+                                        </div>
+                                    </div>
+                                    <div class="col-md-6" id="config_margin_fields" style="<?php echo $importConfigMarginMode === 'custom' ? '' : 'display:none;'; ?>">
+                                        <div class="form-group">
+                                            <label for="import_config_profit_margin">
+                                                Config Option Price Adjustment <span id="import_config_profit_margin_unit">(<?php echo $importConfigMarginType === 'fixed' ? '$' : '%'; ?>)</span>
+                                            </label>
+                                            <div class="input-group">
+                                                <input type="text" class="form-control" id="import_config_profit_margin" name="import_config_profit_margin" autocomplete="off" value="<?php echo htmlspecialchars($importConfigProfitMargin); ?>" placeholder="<?php echo $importConfigMarginType === 'fixed' ? 'e.g. 5 or -5' : 'e.g. 10 or -5'; ?>">
+                                                <span class="input-group-btn rs-margin-toggle">
+                                                    <label class="btn btn-default<?php echo $importConfigMarginType === 'percentage' ? ' active' : ''; ?>" data-config-margin-type="percentage">
+                                                        <input type="radio" name="import_config_margin_type" value="percentage" autocomplete="off" <?php echo $importConfigMarginType === 'percentage' ? 'checked' : ''; ?>><span>%</span>
+                                                    </label>
+                                                    <label class="btn btn-default<?php echo $importConfigMarginType === 'fixed' ? ' active' : ''; ?>" data-config-margin-type="fixed">
+                                                        <input type="radio" name="import_config_margin_type" value="fixed" autocomplete="off" <?php echo $importConfigMarginType === 'fixed' ? 'checked' : ''; ?>><span>$</span>
+                                                    </label>
+                                                </span>
+                                            </div>
+                                            <span class="help-block" id="import_config_profit_margin_help">
+                                                <?php if ($importConfigMarginType === 'fixed'): ?>
+                                                    Flat USD amount added to each config option price. Use a negative value to discount. Set to 0 to import at cost.
+                                                <?php else: ?>
+                                                    Percentage markup applied to each config option price. Use a negative value to discount. Set to 0 to import at cost.
                                                 <?php endif; ?>
                                             </span>
                                         </div>
@@ -4023,6 +4072,27 @@ EOF
                                 jQuery('#import_profit_margin_unit').text('(%)');
                                 jQuery('#import_profit_margin').attr('placeholder', 'e.g. 10 or -5');
                                 jQuery('#import_profit_margin_help').text('Percentage markup applied to each imported price. Use a negative value to discount. Set to 0 to import at cost.');
+                            }
+                        });
+
+                        // --- Config option margin: show/hide separate margin fields ---
+                        jQuery('#import_config_margin_mode').on('change', function() {
+                            jQuery('#config_margin_fields').toggle(this.checked);
+                        });
+
+                        // --- Config option margin type toggle (percentage / fixed USD) ---
+                        jQuery('input[name="import_config_margin_type"]').on('change', function() {
+                            var type = jQuery(this).val();
+                            jQuery('label[data-config-margin-type]').removeClass('active');
+                            jQuery('label[data-config-margin-type="' + type + '"]').addClass('active');
+                            if (type === 'fixed') {
+                                jQuery('#import_config_profit_margin_unit').text('($)');
+                                jQuery('#import_config_profit_margin').attr('placeholder', 'e.g. 5 or -5');
+                                jQuery('#import_config_profit_margin_help').text('Flat USD amount added to each config option price. Use a negative value to discount. Set to 0 to import at cost.');
+                            } else {
+                                jQuery('#import_config_profit_margin_unit').text('(%)');
+                                jQuery('#import_config_profit_margin').attr('placeholder', 'e.g. 10 or -5');
+                                jQuery('#import_config_profit_margin_help').text('Percentage markup applied to each config option price. Use a negative value to discount. Set to 0 to import at cost.');
                             }
                         });
 

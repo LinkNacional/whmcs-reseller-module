@@ -31,7 +31,7 @@ function rspanel_config()
         'description' => 'Reseller module to manage ReliableSite dedicated servers.',
         'author' => 'ReliableSite.Net LLC',
         'language' => 'english',
-        'version' => '6.0',
+        'version' => '6.1',
         'fields' => [
             'apiKey' => [
                 'FriendlyName' => 'API Key',
@@ -1728,6 +1728,9 @@ function rspanel_saveimportproductsetting($vars){
         $importPackageGroup = isset($_POST['import_package_group']) ? $_POST['import_package_group'] : 0;
         $importProfitMargin = isset($_POST['import_profit_margin']) ? trim($_POST['import_profit_margin']) : 0;
         $importMarginType = isset($_POST['import_margin_type']) && $_POST['import_margin_type'] === 'fixed' ? 'fixed' : 'percentage';
+        $importConfigMarginMode = (isset($_POST['import_config_margin_mode']) && $_POST['import_config_margin_mode'] === 'custom') ? 'custom' : 'inherit';
+        $importConfigProfitMargin = isset($_POST['import_config_profit_margin']) ? trim($_POST['import_config_profit_margin']) : '';
+        $importConfigMarginType = isset($_POST['import_config_margin_type']) && $_POST['import_config_margin_type'] === 'fixed' ? 'fixed' : 'percentage';
         $importCurrencyCode = isset($_POST['import_currency_code']) ? $_POST['import_currency_code'] : [];
         $importConfigStyle = isset($_POST['import_config_style']) ? $_POST['import_config_style'] : '';
         $importEnableCronEmail = isset($_POST['import_enable_cron_email']) ? $_POST['import_enable_cron_email'] : 'no';
@@ -1742,6 +1745,10 @@ function rspanel_saveimportproductsetting($vars){
 
         if($importProfitMargin === '' || !is_numeric($importProfitMargin)){
             $errors[] = "Please Enter Valid Price Adjustment";
+        }
+
+        if($importConfigMarginMode === 'custom' && ($importConfigProfitMargin === '' || !is_numeric($importConfigProfitMargin))){
+            $errors[] = "Please Enter Valid Config Option Price Adjustment";
         }
 
         if(empty($importCurrencyCode)){
@@ -1764,6 +1771,9 @@ function rspanel_saveimportproductsetting($vars){
             rsSaveSettings('import_package_group', $importPackageGroup);
             rsSaveSettings('import_profit_margin', $importProfitMargin);
             rsSaveSettings('import_margin_type', $importMarginType);
+            rsSaveSettings('import_config_margin_mode', $importConfigMarginMode);
+            rsSaveSettings('import_config_profit_margin', $importConfigProfitMargin);
+            rsSaveSettings('import_config_margin_type', $importConfigMarginType);
             rsSaveSettings('import_currency_code', $importCurrencyCode);
             rsSaveSettings('import_config_style', $importConfigStyle);
             rsSaveSettings('import_enable_cron_email', $importEnableCronEmail);

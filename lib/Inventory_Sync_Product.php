@@ -13,9 +13,6 @@ class Inventory_Sync_Product{
     /** @var array|null Cached options data from API */
     private static $cachedOptions = null;
 
-    /** @var string Margin type for the current sync run: 'percentage' (default) or 'fixed' */
-    private $marginType = 'percentage';
-
     private function clearDB() {
         try{
 
@@ -79,7 +76,20 @@ class Inventory_Sync_Product{
             if ($import_margin_type !== 'fixed') {
                 $import_margin_type = 'percentage';
             }
-            $this->marginType = $import_margin_type;
+
+            // Config-option margin. When mode != 'custom' (including unset on existing installs),
+            // config options inherit the server margin so behaviour stays backwards compatible.
+            $config_margin_mode = rsGetSettings('import_config_margin_mode');
+            if ($config_margin_mode === 'custom') {
+                $config_profit_margin = rsGetSettings('import_config_profit_margin');
+                $config_margin_type = rsGetSettings('import_config_margin_type');
+                if ($config_margin_type !== 'fixed') {
+                    $config_margin_type = 'percentage';
+                }
+            } else {
+                $config_profit_margin = $import_profit_margin;
+                $config_margin_type = $import_margin_type;
+            }
 
             $import_currency_ids = rsGetSettings('import_currency_code');
 
@@ -145,6 +155,11 @@ class Inventory_Sync_Product{
 
             if(!is_numeric($import_profit_margin)){
                 $this->addLog("Config error. Please choose correct Price adjustment in module settings and press \"Save\" button.");
+                $hasError = true;
+            }
+
+            if($config_margin_mode === 'custom' && !is_numeric($config_profit_margin)){
+                $this->addLog("Config error. Please choose correct Config Option price adjustment in module settings and press \"Save\" button.");
                 $hasError = true;
             }
 
@@ -219,12 +234,12 @@ class Inventory_Sync_Product{
                             $configoptions_group_id = $existingProducts[$productId]['configoptions_group_id'];
                             $skipPriceSync = !empty($existingProducts[$productId]['skip_price_sync']);
 
-                            $this->updateProduct($whmcsProductId, $product, $currencyIdsWithBaseRates, $import_profit_margin, $skipPriceSync);
+                            $this->updateProduct($whmcsProductId, $product, $currencyIdsWithBaseRates, $import_profit_margin, $import_margin_type, $skipPriceSync);
                             $this->addLog('Updated product #' . $whmcsProductId . ($skipPriceSync ? ' (price sync skipped)' : ''));
                             $updatedCount++;
                         }
                         else {
-                            $whmcsProductId = $this->createProduct($product, $import_package_group, $currencyIdsWithBaseRates, $import_profit_margin);
+                            $whmcsProductId = $this->createProduct($product, $import_package_group, $currencyIdsWithBaseRates, $import_profit_margin, $import_margin_type);
                             $this->addLog('Created new product #' . $whmcsProductId . ' (' . $product['description'] . ')');
                             $createdCount++;
 
@@ -235,7 +250,7 @@ class Inventory_Sync_Product{
                         }
 
                         $profile = Inventory_API::getProductProfile($product);
-                        $this->syncAddons($productId, $whmcsProductId, $configoptions_group_id, $import_config_style, $currencyIdsWithBaseRates, $import_profit_margin, $optionsData, $profile, $product);
+                        $this->syncAddons($productId, $whmcsProductId, $configoptions_group_id, $import_config_style, $currencyIdsWithBaseRates, $config_profit_margin, $config_margin_type, $optionsData, $profile, $product);
 
                         $this->addLog('');
                     }
@@ -293,7 +308,7 @@ class Inventory_Sync_Product{
         }
     }
 
-    protected function syncAddons($productId, $whmcsProductId, $configoptions_group_id, $config_style, $currencyIdsWithBaseRates, $import_profit_margin, $optionsData, $profile, $product){
+    protected function syncAddons($productId, $whmcsProductId, $configoptions_group_id, $config_style, $currencyIdsWithBaseRates, $config_profit_margin, $config_margin_type, $optionsData, $profile, $product){
 
         // Determine which groups apply to this product's profile
         $profileGroupIds = Inventory_API::getGroupsForProfile($profile, $product);
@@ -342,11 +357,11 @@ class Inventory_Sync_Product{
                 $addonId = $addon['addon_id'];
 
                 if (!isset($existingAddons[$addonId])) {
-                    $this->createCOsub($addon, $configOptionId, $whmcsProductId, $currencyIdsWithBaseRates, $import_profit_margin);
+                    $this->createCOsub($addon, $configOptionId, $whmcsProductId, $currencyIdsWithBaseRates, $config_profit_margin, $config_margin_type);
                 }
                 else {
                     $configOptionSubId = $existingAddons[$addonId];
-                    $this->updateConfigOptionSub($configOptionSubId, $addon, $currencyIdsWithBaseRates, $import_profit_margin);
+                    $this->updateConfigOptionSub($configOptionSubId, $addon, $currencyIdsWithBaseRates, $config_profit_margin, $config_margin_type);
                 }
 
             }
@@ -412,7 +427,7 @@ class Inventory_Sync_Product{
         $this->dbQueriesCount++;
     }
 
-    protected function updateConfigOptionSub($id, $addon, $currencyIdsWithBaseRates, $import_profit_margin) {
+    protected function updateConfigOptionSub($id, $addon, $currencyIdsWithBaseRates, $config_profit_margin, $config_margin_type) {
         Capsule::table('tblproductconfigoptionssub')->where('id', $id)->update(array(
             'optionname' => $addon['description'],
             'sortorder' => $addon['sort_order'] ?? 0
@@ -430,7 +445,7 @@ class Inventory_Sync_Product{
         $setupFees = $addon['setup_fees'] ?? [];
 
         foreach($currencyIdsWithBaseRates as $currencyId => $baseExchangeRate){
-            $tblData = $this->buildAddonPricingData($pricing, $setupFees, $import_profit_margin, $baseExchangeRate);
+            $tblData = $this->buildAddonPricingData($pricing, $setupFees, $config_profit_margin, $config_margin_type, $baseExchangeRate);
 
             if(in_array($currencyId, $existingPricing)){
                 Capsule::table('tblpricing')
@@ -454,7 +469,7 @@ class Inventory_Sync_Product{
         }
     }
 
-    protected function createCOsub($addon, $option_id, $whmcsProductId, $currencyIdsWithBaseRates, $import_profit_margin) {
+    protected function createCOsub($addon, $option_id, $whmcsProductId, $currencyIdsWithBaseRates, $config_profit_margin, $config_margin_type) {
         $coSubId = Capsule::table('tblproductconfigoptionssub')->insertGetId(array(
             'configid' => $option_id,
             'optionname' => $addon['description'],
@@ -473,7 +488,7 @@ class Inventory_Sync_Product{
         $setupFees = $addon['setup_fees'] ?? [];
 
         foreach($currencyIdsWithBaseRates as $currencyId => $baseExchangeRate){
-            $tblData = $this->buildAddonPricingData($pricing, $setupFees, $import_profit_margin, $baseExchangeRate);
+            $tblData = $this->buildAddonPricingData($pricing, $setupFees, $config_profit_margin, $config_margin_type, $baseExchangeRate);
             $tblData['type'] = 'configoptions';
             $tblData['currency'] = $currencyId;
             $tblData['relid'] = $coSubId;
@@ -510,7 +525,7 @@ class Inventory_Sync_Product{
         return $configOptionId;
     }
 
-    protected function createProduct($product, $import_package_group, $currencyIdsWithBaseRates, $import_profit_margin) {
+    protected function createProduct($product, $import_package_group, $currencyIdsWithBaseRates, $import_profit_margin, $import_margin_type) {
 
         $product_id = Capsule::table('tblproducts')->insertGetId(array(
             'type' => 'server',
@@ -530,7 +545,7 @@ class Inventory_Sync_Product{
         $this->dbQueriesCount++;
 
         foreach($currencyIdsWithBaseRates as $currencyId => $baseExchangeRate){
-            $tblData = $this->buildProductPricingData($product, $import_profit_margin, $baseExchangeRate);
+            $tblData = $this->buildProductPricingData($product, $import_profit_margin, $import_margin_type, $baseExchangeRate);
             $tblData['type'] = 'product';
             $tblData['currency'] = $currencyId;
             $tblData['relid'] = $product_id;
@@ -559,7 +574,7 @@ class Inventory_Sync_Product{
         return $product_id;
     }
 
-    protected function updateProduct($product_id, $product, $currencyIdsWithBaseRates, $import_profit_margin, $skipPriceSync = false) {
+    protected function updateProduct($product_id, $product, $currencyIdsWithBaseRates, $import_profit_margin, $import_margin_type, $skipPriceSync = false) {
 
         Capsule::table('tblproducts')->where('id', $product_id)->update(array(
             'qty' => $product['stock'] ?? 0,
@@ -579,7 +594,7 @@ class Inventory_Sync_Product{
 
        foreach($currencyIdsWithBaseRates as $currencyId => $baseExchangeRate){
 
-            $tblData = $this->buildProductPricingData($product, $import_profit_margin, $baseExchangeRate);
+            $tblData = $this->buildProductPricingData($product, $import_profit_margin, $import_margin_type, $baseExchangeRate);
 
             if(in_array($currencyId, $existingPricing)){
                 Capsule::table('tblpricing')
@@ -607,7 +622,7 @@ class Inventory_Sync_Product{
     /**
      * Build the pricing data array for a product from the JSON API data.
      */
-    private function buildProductPricingData($product, $margin, $baseExchangeRate) {
+    private function buildProductPricingData($product, $margin, $marginType, $baseExchangeRate) {
         $pricing = $product['pricing'] ?? [];
         $monthly = $pricing['monthly'] ?? ($product['monthly_price'] ?? 0);
         $semiAnnual = $pricing['semi_annual'] ?? null;
@@ -621,11 +636,11 @@ class Inventory_Sync_Product{
             'asetupfee' => '0.00',
             'bsetupfee' => '0.00',
             'tsetupfee' => '0.00',
-            'monthly' => $this->setupPrice($monthly, $margin, $baseExchangeRate),
+            'monthly' => $this->setupPrice($monthly, $margin, $marginType, $baseExchangeRate),
             'quarterly' => '-1.00',
-            'semiannually' => $semiAnnual !== null ? $this->setupPrice($semiAnnual, $margin, $baseExchangeRate) : '-1.00',
-            'annually' => $annual !== null ? $this->setupPrice($annual, $margin, $baseExchangeRate) : '-1.00',
-            'biennially' => $biennial !== null ? $this->setupPrice($biennial, $margin, $baseExchangeRate) : '-1.00',
+            'semiannually' => $semiAnnual !== null ? $this->setupPrice($semiAnnual, $margin, $marginType, $baseExchangeRate) : '-1.00',
+            'annually' => $annual !== null ? $this->setupPrice($annual, $margin, $marginType, $baseExchangeRate) : '-1.00',
+            'biennially' => $biennial !== null ? $this->setupPrice($biennial, $margin, $marginType, $baseExchangeRate) : '-1.00',
             'triennially' => '-1.00',
         ];
     }
@@ -633,23 +648,23 @@ class Inventory_Sync_Product{
     /**
      * Build the pricing data array for an addon/option from the JSON API data.
      */
-    private function buildAddonPricingData($pricing, $setupFees, $margin, $baseExchangeRate) {
+    private function buildAddonPricingData($pricing, $setupFees, $margin, $marginType, $baseExchangeRate) {
         $triennial = $pricing['triennial'] ?? 0;
         // Triennial 0 from API means disabled, map to -1.00
-        $triennialPrice = ($triennial > 0) ? $this->setupPrice($triennial, $margin, $baseExchangeRate) : '-1.00';
+        $triennialPrice = ($triennial > 0) ? $this->setupPrice($triennial, $margin, $marginType, $baseExchangeRate) : '-1.00';
 
         return [
-            'msetupfee' => $this->setupPrice($setupFees['monthly'] ?? 0, $margin, $baseExchangeRate),
-            'qsetupfee' => $this->setupPrice($setupFees['quarterly'] ?? 0, $margin, $baseExchangeRate),
-            'ssetupfee' => $this->setupPrice($setupFees['semi_annual'] ?? 0, $margin, $baseExchangeRate),
-            'asetupfee' => $this->setupPrice($setupFees['annual'] ?? 0, $margin, $baseExchangeRate),
-            'bsetupfee' => $this->setupPrice($setupFees['biennial'] ?? 0, $margin, $baseExchangeRate),
+            'msetupfee' => $this->setupPrice($setupFees['monthly'] ?? 0, $margin, $marginType, $baseExchangeRate),
+            'qsetupfee' => $this->setupPrice($setupFees['quarterly'] ?? 0, $margin, $marginType, $baseExchangeRate),
+            'ssetupfee' => $this->setupPrice($setupFees['semi_annual'] ?? 0, $margin, $marginType, $baseExchangeRate),
+            'asetupfee' => $this->setupPrice($setupFees['annual'] ?? 0, $margin, $marginType, $baseExchangeRate),
+            'bsetupfee' => $this->setupPrice($setupFees['biennial'] ?? 0, $margin, $marginType, $baseExchangeRate),
             'tsetupfee' => '0.00',
-            'monthly' => $this->setupPrice($pricing['monthly'] ?? 0, $margin, $baseExchangeRate),
-            'quarterly' => $this->setupPrice($pricing['quarterly'] ?? 0, $margin, $baseExchangeRate),
-            'semiannually' => $this->setupPrice($pricing['semi_annual'] ?? 0, $margin, $baseExchangeRate),
-            'annually' => $this->setupPrice($pricing['annual'] ?? 0, $margin, $baseExchangeRate),
-            'biennially' => $this->setupPrice($pricing['biennial'] ?? 0, $margin, $baseExchangeRate),
+            'monthly' => $this->setupPrice($pricing['monthly'] ?? 0, $margin, $marginType, $baseExchangeRate),
+            'quarterly' => $this->setupPrice($pricing['quarterly'] ?? 0, $margin, $marginType, $baseExchangeRate),
+            'semiannually' => $this->setupPrice($pricing['semi_annual'] ?? 0, $margin, $marginType, $baseExchangeRate),
+            'annually' => $this->setupPrice($pricing['annual'] ?? 0, $margin, $marginType, $baseExchangeRate),
+            'biennially' => $this->setupPrice($pricing['biennial'] ?? 0, $margin, $marginType, $baseExchangeRate),
             'triennially' => $triennialPrice,
         ];
     }
@@ -692,9 +707,11 @@ class Inventory_Sync_Product{
 
 
     /**
-     * Use this function to set up product pricing with the desired margin
+     * Use this function to set up pricing with the desired margin.
+     * $marginType is 'percentage' (markup applied after FX conversion) or
+     * 'fixed' (flat USD amount added before FX conversion).
      */
-    private function setupPrice($price, $margin, $baseExchangeRate){
+    private function setupPrice($price, $margin, $marginType, $baseExchangeRate){
 
         // Pass through disabled pricing
         if ($price < 0) {
@@ -704,7 +721,7 @@ class Inventory_Sync_Product{
         $margin = is_numeric($margin) ? (float)$margin : 0;
 
         if($price > 0){
-            if ($this->marginType === 'fixed') {
+            if ($marginType === 'fixed') {
                 // Fixed margin is entered in USD and converted to target currency alongside the base price
                 $price = ($price + $margin) * $baseExchangeRate;
             } else {
