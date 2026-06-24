@@ -1978,6 +1978,11 @@ EOF
             <h2>Install/Re-Install Operating System</h2>
 
             <?php
+            $orderedOS = rs_getOrderedOS($rsServerId);
+            if (!empty($orderedOS)) {
+                echo '<div class="alert alert-info">Customer ordered: <strong>' . htmlspecialchars($orderedOS) . '</strong></div>';
+            }
+
             if(!empty($errors)){
                  foreach($errors as $error){
                      ?>

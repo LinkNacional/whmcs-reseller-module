@@ -4,14 +4,18 @@ class Inventory_API {
 
     private const BASE_URL = 'https://inventory-widget.reliablesite.net';
 
+    // Inventory option group for Operating System selection (synced as an order-flow config option).
+    public const OS_GROUP_ID = 577;
+
     // Profile group assignments
-    private const UNIVERSAL_GROUPS = [578, 579, 580, 618, 642, 643, 645, 654];
+    // 577 (Operating System) is universal so every server product offers an OS at order time.
+    private const UNIVERSAL_GROUPS = [577, 578, 579, 580, 618, 642, 643, 645, 654];
     private const HARDWARE_GROUPS  = [576, 621, 626, 627, 631, 632, 649, 652];
 
     private const PROFILE_GROUPS = [
         'efi'      => [565, 622, 653, 655],
         'standard' => [565, 622, 653, 651],
-        'storage'  => [577, 647],
+        'storage'  => [647],
     ];
 
     /**
@@ -132,7 +136,9 @@ class Inventory_API {
             $groups = array_merge($groups, self::HARDWARE_GROUPS);
         }
 
-        return $groups;
+        // Dedupe so an overlap between the universal and profile/hardware lists can never
+        // produce duplicate config options during sync.
+        return array_values(array_unique($groups));
     }
 
     /**

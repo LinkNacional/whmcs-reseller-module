@@ -29,6 +29,71 @@ function rs_getAPIObj(){
 }
 
 /**
+ * Resolve the operating system a customer selected at order time for a given
+ * ReliableSite server, by reading the synced "Operating System" config option
+ * selection. Returns the human-readable OS label, or null when the server is
+ * not tied to an order, the product has no OS option, or none was selected.
+ *
+ * @param int $rsServerId ReliableSite server id (as used in the admin server nav)
+ * @return string|null
+ */
+function rs_getOrderedOS($rsServerId)
+{
+    try {
+        $rsServerId = (int) $rsServerId;
+        if ($rsServerId <= 0) {
+            return null;
+        }
+
+        // Server -> WHMCS service
+        $order = Capsule::table('mod_reliablesite_orders')
+            ->where('rsServerId', $rsServerId)
+            ->first();
+        if (!$order || empty($order->hostingId)) {
+            return null;
+        }
+        $hostingId = (int) $order->hostingId;
+
+        // Service -> WHMCS product
+        $hosting = Capsule::table('tblhosting')
+            ->where('id', $hostingId)
+            ->first(['packageid']);
+        if (!$hosting || empty($hosting->packageid)) {
+            return null;
+        }
+
+        // Product -> OS config option id
+        $osGroup = Capsule::table('mod_reliablesite_sync_addongroups')
+            ->where('whmcs_product_id', $hosting->packageid)
+            ->where('addon_group_id', Inventory_API::OS_GROUP_ID)
+            ->first(['configoption_id']);
+        if (!$osGroup || empty($osGroup->configoption_id)) {
+            return null;
+        }
+
+        // Service's selected sub-option for that config option
+        $selection = Capsule::table('tblhostingconfigoptions')
+            ->where('relid', $hostingId)
+            ->where('configid', $osGroup->configoption_id)
+            ->first(['optionid']);
+        if (!$selection || empty($selection->optionid)) {
+            return null;
+        }
+
+        // Sub-option -> label
+        $sub = Capsule::table('tblproductconfigoptionssub')
+            ->where('id', $selection->optionid)
+            ->first(['optionname']);
+
+        return ($sub && $sub->optionname !== '') ? $sub->optionname : null;
+    }
+    catch (Exception $e) {
+        logActivity("ReliableSite: Error in rs_getOrderedOS {$e->getMessage()} ");
+        return null;
+    }
+}
+
+/**
  * Render a module Smarty template to a string.
  *
  * Used to return tab fragments for AJAX requests without the surrounding
