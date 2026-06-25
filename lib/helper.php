@@ -569,15 +569,35 @@ function rs_send_sync_report($template, $variables) {
             . '<p>— ReliableSite Reseller Module</p>';
 
         // Prefer WHMCS's Mail\Message so the system SMTP config is honored.
+        // Method names differ across WHMCS versions, so probe for what exists and
+        // catch \Throwable (a missing method raises an Error, not an Exception) so a
+        // mail failure can never break the sync — it falls through to mail() instead.
         if (class_exists('\WHMCS\Mail\Message')) {
             try {
                 $mail = new \WHMCS\Mail\Message();
-                $mail->setTo([$customRecipient => $customRecipient]);
-                $mail->setSubject($subject);
-                $mail->setBody($body);
+
+                if (method_exists($mail, 'setTo')) {
+                    $mail->setTo([$customRecipient => $customRecipient]);
+                } elseif (method_exists($mail, 'addRecipient')) {
+                    $mail->addRecipient('to', $customRecipient, $customRecipient);
+                } else {
+                    throw new \Exception('WHMCS\\Mail\\Message has no supported recipient setter');
+                }
+
+                if (method_exists($mail, 'setSubject')) {
+                    $mail->setSubject($subject);
+                }
+
+                if (method_exists($mail, 'setBodyHtml')) {
+                    $mail->setBodyHtml($body);
+                } elseif (method_exists($mail, 'setBody')) {
+                    $mail->setBody($body);
+                }
+
                 $mail->send();
                 return;
-            } catch (\Exception $e) {
+            } catch (\Throwable $e) {
+                logActivity('ReliableSite: Sync report via WHMCS mailer failed (' . $e->getMessage() . '). Falling back to mail().');
                 // Fall through to mail() fallback
             }
         }
@@ -597,7 +617,7 @@ function rs_send_sync_report($template, $variables) {
             ]);
             $mail->send();
             return;
-        } catch (\Exception $e) {
+        } catch (\Throwable $e) {
             // Fall through to fallback
         }
     }
