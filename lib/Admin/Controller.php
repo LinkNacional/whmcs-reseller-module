@@ -3678,11 +3678,9 @@ EOF
                                                 <label>
                                                     <input type="checkbox" id="import_config_margin_mode" name="import_config_margin_mode" value="custom" <?php echo $importConfigMarginMode === 'custom' ? 'checked' : ''; ?>>
                                                     Use a separate margin for config options
+                                                    <i class="fa fa-question-circle text-muted" data-toggle="tooltip" data-placement="right" title="Config options (additional IPs, DDoS profiles, rDNS, etc.) use the same margin as servers by default. Enable this to apply their own markup &mdash; for example 0% so add-ons are not inflated by the server margin and made to look overpriced."></i>
                                                 </label>
                                             </div>
-                                            <span class="help-block">
-                                                Config options (additional IPs, DDoS profiles, rDNS, etc.) use the same margin as servers by default. Enable this to apply their own markup &mdash; for example 0% so add-ons are not inflated by the server margin and made to look overpriced.
-                                            </span>
                                         </div>
                                     </div>
                                     <div class="col-md-6" id="config_margin_fields" style="<?php echo $importConfigMarginMode === 'custom' ? '' : 'display:none;'; ?>">
@@ -4084,6 +4082,11 @@ EOF
                         jQuery('#import_config_margin_mode').on('change', function() {
                             jQuery('#config_margin_fields').toggle(this.checked);
                         });
+
+                        // --- Bootstrap tooltips (help icons) ---
+                        if (jQuery.fn.tooltip) {
+                            jQuery('[data-toggle="tooltip"]').tooltip();
+                        }
 
                         // --- Config option margin type toggle (percentage / fixed USD) ---
                         jQuery('input[name="import_config_margin_type"]').on('change', function() {
