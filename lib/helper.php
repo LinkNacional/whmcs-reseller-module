@@ -550,66 +550,46 @@ function rs_ensure_sync_report_template() {
 /**
  * Send the inventory sync report.
  *
- * If `import_sync_email_to` is set, the report is sent directly to that
- * address. Otherwise it falls back to WHMCS's Administrator mailer, which
- * broadcasts to every admin user with System Emails enabled.
+ * Recipient is controlled by the `import_sync_admin_id` setting:
+ *   - a specific admin id  → the report template is sent to that admin only;
+ *   - 0 / "All administrators" → broadcast via WHMCS's Administrator mailer,
+ *     which emails every admin user with System Emails enabled.
+ *
+ * For backwards compatibility, installs configured before the admin dropdown
+ * (which stored a free-text address in `import_sync_email_to`) keep delivering
+ * to that address until the new setting is saved.
  */
 function rs_send_sync_report($template, $variables) {
     $message = $variables['sync_log'] ?? '';
 
     rs_ensure_sync_report_template();
 
-    $customRecipient = trim((string) rsGetSettings('import_sync_email_to'));
+    $adminIdRaw = rsGetSettings('import_sync_admin_id');
+    $adminId = (int) $adminIdRaw;
 
-    if ($customRecipient !== '' && filter_var($customRecipient, FILTER_VALIDATE_EMAIL)) {
-        $subject = 'ReliableSite Inventory Sync Report';
-        $body = '<p>Hello,</p>'
-            . '<p>The ReliableSite product inventory sync has completed. See the full log below:</p>'
-            . '<pre>' . htmlspecialchars($message, ENT_QUOTES) . '</pre>'
-            . '<p>— ReliableSite Reseller Module</p>';
-
-        // Prefer WHMCS's Mail\Message so the system SMTP config is honored.
-        // Method names differ across WHMCS versions, so probe for what exists and
-        // catch \Throwable (a missing method raises an Error, not an Exception) so a
-        // mail failure can never break the sync — it falls through to mail() instead.
-        if (class_exists('\WHMCS\Mail\Message')) {
-            try {
-                $mail = new \WHMCS\Mail\Message();
-
-                if (method_exists($mail, 'setTo')) {
-                    $mail->setTo([$customRecipient => $customRecipient]);
-                } elseif (method_exists($mail, 'addRecipient')) {
-                    $mail->addRecipient('to', $customRecipient, $customRecipient);
-                } else {
-                    throw new \Exception('WHMCS\\Mail\\Message has no supported recipient setter');
-                }
-
-                if (method_exists($mail, 'setSubject')) {
-                    $mail->setSubject($subject);
-                }
-
-                if (method_exists($mail, 'setBodyHtml')) {
-                    $mail->setBodyHtml($body);
-                } elseif (method_exists($mail, 'setBody')) {
-                    $mail->setBody($body);
-                }
-
-                $mail->send();
-                return;
-            } catch (\Throwable $e) {
-                logActivity('ReliableSite: Sync report via WHMCS mailer failed (' . $e->getMessage() . '). Falling back to mail().');
-                // Fall through to mail() fallback
-            }
+    // A specific admin was chosen — send the report template to that admin only.
+    if ($adminId > 0) {
+        $admin = Capsule::table('tbladmins')->where('id', $adminId)->first();
+        if ($admin && filter_var($admin->email, FILTER_VALIDATE_EMAIL)) {
+            $rendered = rs_render_sync_report_template($message);
+            $adminName = trim(($admin->firstname ?? '') . ' ' . ($admin->lastname ?? ''));
+            rs_send_report_email($admin->email, $adminName, $rendered['subject'], $rendered['body']);
+            return;
         }
-
-        // Last-resort fallback — uses the server's MTA directly.
-        $headers = "MIME-Version: 1.0\r\n"
-            . "Content-Type: text/html; charset=UTF-8\r\n";
-        @mail($customRecipient, $subject, $body, $headers);
-        return;
+        // Chosen admin missing/invalid — fall through to broadcasting to all admins.
+    }
+    // Backwards compatibility: honor a legacy free-text recipient when the new
+    // setting has never been saved (raw value is empty string / null).
+    elseif ($adminIdRaw === '' || $adminIdRaw === null) {
+        $legacyEmail = trim((string) rsGetSettings('import_sync_email_to'));
+        if ($legacyEmail !== '' && filter_var($legacyEmail, FILTER_VALIDATE_EMAIL)) {
+            $rendered = rs_render_sync_report_template($message);
+            rs_send_report_email($legacyEmail, '', $rendered['subject'], $rendered['body']);
+            return;
+        }
     }
 
-    // No custom recipient — broadcast to admins via the Administrator mailer.
+    // All administrators — broadcast via the Administrator mailer (honors SMTP).
     if (class_exists('\WHMCS\Mail\Administrator')) {
         try {
             $mail = \WHMCS\Mail\Administrator::factory($template, [
@@ -626,6 +606,137 @@ function rs_send_sync_report($template, $variables) {
         'customsubject' => 'ReliableSite Inventory Sync Report',
         'custommessage' => nl2br($message),
     ]);
+}
+
+/**
+ * Render the stored "ReliableSite Sync Report" email template, substituting the
+ * {$sync_log} merge field. Falls back to a built-in body if the template row is
+ * missing or empty.
+ *
+ * @param string $log Sync log text
+ * @return array{subject:string, body:string}
+ */
+function rs_render_sync_report_template($log) {
+    $subject = 'ReliableSite Inventory Sync Report';
+    $logHtml = '<pre>' . htmlspecialchars((string) $log, ENT_QUOTES) . '</pre>';
+
+    $tpl = Capsule::table('tblemailtemplates')
+        ->where('name', 'ReliableSite Sync Report')
+        ->first(['subject', 'message']);
+
+    if ($tpl && trim((string) $tpl->message) !== '') {
+        if (trim((string) $tpl->subject) !== '') {
+            $subject = $tpl->subject;
+        }
+        // The template wraps the log in <pre>{$sync_log}</pre>; replace just the
+        // merge field with the escaped log so the template markup is preserved.
+        $body = str_replace('{$sync_log}', htmlspecialchars((string) $log, ENT_QUOTES), $tpl->message);
+    } else {
+        $body = '<p>Hello,</p>'
+            . '<p>The ReliableSite product inventory sync has completed. See the full log below:</p>'
+            . $logHtml
+            . '<p>— ReliableSite Reseller Module</p>';
+    }
+
+    return ['subject' => $subject, 'body' => $body];
+}
+
+/**
+ * Send an HTML email to a single address using WHMCS's mailer when available
+ * (so the system SMTP config is honored), falling back to PHP mail(). Mail
+ * method names differ across WHMCS versions, so methods are probed and any
+ * failure is caught (\Throwable — a missing method raises an Error) so the
+ * sync can never be broken by a mail problem.
+ */
+function rs_send_report_email($to, $name, $subject, $body) {
+    if (rs_send_via_whmcs_mailer($to, $name, $subject, $body)) {
+        return;
+    }
+
+    // Fallback — hand off to the server MTA directly.
+    rs_mail_fallback($to, $subject, $body);
+}
+
+/**
+ * Attempt to send via WHMCS's mailer so the system SMTP config is honored.
+ *
+ * WHMCS\Mail\Message is a value object that does not send itself on current
+ * versions — it is dispatched by the \WHMCS\Mailer service. Older builds let
+ * the message send itself. Both the message API and the mailer differ across
+ * versions, so everything is probed with class_exists()/method_exists() and the
+ * function returns false (without logging) when the API simply isn't available,
+ * so the caller can fall back quietly. Only a genuine send exception is logged.
+ *
+ * @return bool True if the message was handed to WHMCS for delivery.
+ */
+function rs_send_via_whmcs_mailer($to, $name, $subject, $body) {
+    if (!class_exists('\WHMCS\Mail\Message')) {
+        return false;
+    }
+
+    $displayName = ($name !== '' && $name !== null) ? $name : $to;
+
+    try {
+        $message = new \WHMCS\Mail\Message();
+
+        // Recipient — method name varies across versions.
+        if (method_exists($message, 'setTo')) {
+            $message->setTo([$to => $displayName]);
+        } elseif (method_exists($message, 'addRecipient')) {
+            $message->addRecipient('to', $to, $displayName);
+        } else {
+            return false;
+        }
+
+        if (method_exists($message, 'setSubject')) {
+            $message->setSubject($subject);
+        }
+
+        if (method_exists($message, 'setBodyHtml')) {
+            $message->setBodyHtml($body);
+        } elseif (method_exists($message, 'setBody')) {
+            $message->setBody($body);
+        }
+
+        // Dispatch via the mailer service (current versions)...
+        if (class_exists('\WHMCS\Mailer')) {
+            $mailer = new \WHMCS\Mailer();
+            $mailer->send($message);
+            return true;
+        }
+
+        // ...or let the message send itself (older versions).
+        if (method_exists($message, 'send')) {
+            $message->send();
+            return true;
+        }
+
+        // No dispatcher available on this version — fall back quietly.
+        return false;
+    } catch (\Throwable $e) {
+        logActivity('ReliableSite: Sync report via WHMCS mailer failed (' . $e->getMessage() . '). Falling back to mail().');
+        return false;
+    }
+}
+
+/**
+ * Last-resort HTML email via the server MTA. Adds a From header from the WHMCS
+ * system email address for deliverability when available.
+ */
+function rs_mail_fallback($to, $subject, $body) {
+    $headers = "MIME-Version: 1.0\r\n"
+        . "Content-Type: text/html; charset=UTF-8\r\n";
+
+    try {
+        $from = Capsule::table('tblconfiguration')->where('setting', 'Email')->value('value');
+        if ($from && filter_var($from, FILTER_VALIDATE_EMAIL)) {
+            $headers .= 'From: ' . $from . "\r\n";
+        }
+    } catch (\Throwable $e) {
+        // Send without a From header rather than fail.
+    }
+
+    @mail($to, $subject, $body, $headers);
 }
 
 /**

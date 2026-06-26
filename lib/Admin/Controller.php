@@ -3549,8 +3549,15 @@ EOF
 
             $importConfigStyle = rsGetSettings('import_config_style');
             $importEnableCronEmail = rsGetSettings('import_enable_cron_email');
-            $importSyncEmailTo = rsGetSettings('import_sync_email_to');
+            $importSyncAdminId = (int) rsGetSettings('import_sync_admin_id');
             $excludedProducts = rsGetSettings('import_excluded_products');
+
+            // Active admin users for the sync report recipient dropdown
+            $syncReportAdmins = Capsule::table('tbladmins')
+                ->where('disabled', 0)
+                ->orderBy('firstname')
+                ->orderBy('lastname')
+                ->get(['id', 'firstname', 'lastname', 'email']);
 
             $syncCronFrequency = rsGetSettings('sync_cron_frequency');
 
@@ -3826,8 +3833,14 @@ EOF
                                     <div class="col-md-12">
                                         <div class="form-group mb-0">
                                             <label>Sync Report Recipient</label>
-                                            <input type="email" class="form-control" name="import_sync_email_to" value="<?php echo htmlspecialchars($importSyncEmailTo, ENT_QUOTES); ?>" placeholder="e.g. admin@example.com">
-                                            <span class="help-block">Optional. If set, the sync report is sent to this address. If left blank, the report is sent to all WHMCS admin users who have System Emails enabled.</span>
+                                            <select class="form-control" name="import_sync_admin_id">
+                                                <option value="0"<?php echo $importSyncAdminId === 0 ? ' selected' : ''; ?>>All administrators (System Emails enabled)</option>
+                                                <?php foreach ($syncReportAdmins as $admin): ?>
+                                                    <?php $adminLabel = trim($admin->firstname . ' ' . $admin->lastname); ?>
+                                                    <option value="<?php echo (int) $admin->id; ?>"<?php echo $importSyncAdminId === (int) $admin->id ? ' selected' : ''; ?>><?php echo htmlspecialchars(($adminLabel !== '' ? $adminLabel : $admin->email) . ' (' . $admin->email . ')'); ?></option>
+                                                <?php endforeach; ?>
+                                            </select>
+                                            <span class="help-block">Who receives the sync report. "All administrators" emails every WHMCS admin with System Emails enabled; selecting a specific admin sends only to them.</span>
                                         </div>
                                     </div>
                                 </div>

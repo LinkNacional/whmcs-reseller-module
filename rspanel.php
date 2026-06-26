@@ -1734,7 +1734,7 @@ function rspanel_saveimportproductsetting($vars){
         $importCurrencyCode = isset($_POST['import_currency_code']) ? $_POST['import_currency_code'] : [];
         $importConfigStyle = isset($_POST['import_config_style']) ? $_POST['import_config_style'] : '';
         $importEnableCronEmail = isset($_POST['import_enable_cron_email']) ? $_POST['import_enable_cron_email'] : 'no';
-        $importSyncEmailTo = isset($_POST['import_sync_email_to']) ? trim($_POST['import_sync_email_to']) : '';
+        $importSyncAdminId = isset($_POST['import_sync_admin_id']) ? (int) $_POST['import_sync_admin_id'] : 0;
         $importExcludedProducts = isset($_POST['import_excluded_products']) ? $_POST['import_excluded_products'] : [];
         $skipPriceSyncProducts = isset($_POST['skip_price_sync']) ? $_POST['skip_price_sync'] : [];
         $syncCronFrequency = isset($_POST['sync_cron_frequency']) ? $_POST['sync_cron_frequency'] : '*/15 * * * *';
@@ -1759,8 +1759,8 @@ function rspanel_saveimportproductsetting($vars){
             $errors[] = "Please Select Config Option Style";
         }
 
-        if ($importSyncEmailTo !== '' && !filter_var($importSyncEmailTo, FILTER_VALIDATE_EMAIL)) {
-            $errors[] = "Please enter a valid Sync Report Recipient email address or leave it blank";
+        if ($importSyncAdminId > 0 && !Capsule::table('tbladmins')->where('id', $importSyncAdminId)->where('disabled', 0)->exists()) {
+            $errors[] = "Please select a valid Sync Report Recipient";
         }
 
         if(empty($errors)){
@@ -1777,7 +1777,7 @@ function rspanel_saveimportproductsetting($vars){
             rsSaveSettings('import_currency_code', $importCurrencyCode);
             rsSaveSettings('import_config_style', $importConfigStyle);
             rsSaveSettings('import_enable_cron_email', $importEnableCronEmail);
-            rsSaveSettings('import_sync_email_to', $importSyncEmailTo);
+            rsSaveSettings('import_sync_admin_id', $importSyncAdminId);
             rsSaveSettings('sync_cron_frequency', $syncCronFrequency);
             rsSaveSettings('import_excluded_products', $importExcludedProducts);
 
