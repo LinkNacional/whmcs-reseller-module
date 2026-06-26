@@ -863,6 +863,422 @@ EOF
         }
     }
 
+    /**
+     * Pending Orders tab — WHMCS services awaiting fulfillment (autorelease
+     * products in Pending status with no ReliableSite server assigned). From
+     * here an admin can create the equivalent order via the Order API, or assign
+     * an existing server (bypassing the Order API) using the proven assign flow.
+     */
+    public function pendingorders($vars)
+    {
+        try{
+            global $CONFIG;
+            $systemUrl = $CONFIG['SystemURL'];
+            $modulelink = $vars['modulelink'];
+            $LANG = $vars['_lang'];
+            $errors = [];
+
+            $defaultPaymentMethod = rsGetSettings('order_default_payment_method');
+
+            // Pending, unassigned autorelease services. A service stays on this
+            // list until a ReliableSite server is actually assigned to it
+            // (a mod_reliablesite_orders row). Creating an Order API order does
+            // NOT remove it — the order is placed but no server exists yet, so
+            // the submission is shown on the row instead.
+            $pending = Capsule::table('tblhosting AS h')
+                ->select(
+                    'h.id as hostingId',
+                    'h.packageid',
+                    'h.domain',
+                    'h.billingcycle',
+                    'h.domainstatus',
+                    'h.regdate',
+                    'p.name as packageName',
+                    'c.id as clientId',
+                    'c.firstname',
+                    'c.lastname',
+                    'c.email',
+                    'cust.rsUserName',
+                    'sync.inventory_id as inventoryId',
+                    's.id as submissionId',
+                    's.status as submissionStatus',
+                    's.rsOrderId',
+                    's.rsInvoiceId',
+                    's.lastError'
+                )
+                ->join('tblproducts AS p', 'p.id', '=', 'h.packageid')
+                ->leftJoin('tblclients AS c', 'c.id', '=', 'h.userid')
+                ->leftJoin('mod_reliablesite_customers AS cust', 'cust.clientId', '=', 'c.id')
+                ->leftJoin('mod_reliablesite_sync AS sync', 'sync.product_id', '=', 'h.packageid')
+                ->leftJoin('mod_reliablesite_orders AS o', 'o.hostingId', '=', 'h.id')
+                ->leftJoin('mod_reliablesite_order_submissions AS s', 's.hostingId', '=', 'h.id')
+                ->where('p.servertype', 'autorelease')
+                ->where('h.domainstatus', 'Pending')
+                ->whereNull('o.id')
+                ->orderBy('h.regdate', 'desc')
+                ->get();
+
+            // Servers available to assign (first page of reassignable inventory)
+            // for the "Assign Existing Server" picker.
+            $assignServers = [];
+            try{
+                $apiObj = rs_getAPIObj();
+                $getServersResp = $apiObj->getServers(1, 'true', '', '');
+                if(!empty($getServersResp['success']) && is_array($getServersResp['data'])){
+                    foreach($getServersResp['data'] as $srv){
+                        $assignServers[] = [
+                            'serverId' => $srv['serverId'],
+                            'serverLabel' => $srv['serverLabel'],
+                        ];
+                    }
+                }
+            }
+            catch (Exception $e){
+                // Non-fatal — the picker just renders empty with a hint.
+            }
+
+            ?>
+            <?php echo rs_adminNavTabs($modulelink, 'pendingorders'); ?>
+
+            <script src="<?php echo $systemUrl ?>/modules/addons/rspanel/templates/js/select2.full.min.js"></script>
+            <link rel="stylesheet" type="text/css" href="<?php echo $systemUrl ?>/modules/addons/rspanel/templates/css/select2.min.css">
+
+            <h2>Pending Orders</h2>
+            <div class="alert alert-info">
+                Services below were ordered in WHMCS but do not yet have a ReliableSite server.
+                Use <strong>Create Order</strong> to submit the equivalent order to your ReliableSite
+                account via the Order API, or <strong>Assign Server</strong> to attach a server you
+                already hold in inventory (no Order API order is placed).
+                A service stays here until a server is assigned &mdash; once an order is submitted it
+                is marked <strong>Order Submitted</strong> but remains until you assign the server.
+                <?php if(empty($defaultPaymentMethod)){ ?>
+                    <br><em>Tip: set a default payment method under Products / Settings to pre-fill it here.</em>
+                <?php } ?>
+            </div>
+
+            <table class="datatable" width="100%">
+                <thead>
+                    <tr>
+                        <th>Service</th>
+                        <th>Product</th>
+                        <th>Hostname</th>
+                        <th>Customer</th>
+                        <th class="text-center">RS Customer</th>
+                        <th>Billing Cycle</th>
+                        <th class="text-center">Status</th>
+                        <th></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <?php if($pending->isEmpty()){ ?>
+                        <tr><td colspan="8" class="text-center">No pending orders. All autorelease services have a server assigned or submitted.</td></tr>
+                    <?php } ?>
+                    <?php foreach($pending as $row){
+                        $custName = trim($row->firstname . ' ' . $row->lastname);
+                        $hasRsCustomer = !empty($row->rsUserName);
+                        $isSynced = !empty($row->inventoryId);
+                        $alreadySubmitted = ($row->submissionStatus === 'submitted');
+                        ?>
+                        <tr>
+                            <td>
+                                <a href="clientsservices.php?userid=<?php echo $row->clientId; ?>&id=<?php echo $row->hostingId; ?>" target="_blank">#<?php echo $row->hostingId; ?></a>
+                            </td>
+                            <td>
+                                <?php if(!empty($row->packageid)){ ?>
+                                    <a href="configproducts.php?action=edit&id=<?php echo $row->packageid; ?>" target="_blank"><?php echo htmlspecialchars($row->packageName); ?></a>
+                                <?php } else { echo htmlspecialchars($row->packageName); } ?>
+                                <?php if(!$isSynced){ ?>
+                                    <br><span class="label label-warning" title="This product is not synced from ReliableSite inventory.">Not synced</span>
+                                <?php } ?>
+                            </td>
+                            <td><?php echo htmlspecialchars($row->domain); ?></td>
+                            <td>
+                                <?php if(!empty($row->clientId)){ ?>
+                                    <a href="clientssummary.php?userid=<?php echo $row->clientId; ?>" target="_blank"><?php echo htmlspecialchars($custName !== '' ? $custName : $row->email); ?></a>
+                                <?php } else { echo '-'; } ?>
+                            </td>
+                            <td class="text-center">
+                                <?php if($hasRsCustomer){ ?>
+                                    <i class="fa fa-check text-success" title="Linked: <?php echo htmlspecialchars($row->rsUserName); ?>"></i>
+                                <?php } else { ?>
+                                    <i class="fa fa-times text-muted" title="No ReliableSite customer linked yet — one is created automatically when you assign a server."></i>
+                                <?php } ?>
+                            </td>
+                            <td><?php echo htmlspecialchars($row->billingcycle); ?></td>
+                            <td class="text-center">
+                                <?php if($alreadySubmitted){ ?>
+                                    <span class="label label-success">Order Submitted</span>
+                                    <div><small class="text-muted">
+                                        RS Order #<?php echo (int)$row->rsOrderId; ?><?php if(!empty($row->rsInvoiceId)){ ?> &middot; Invoice #<?php echo (int)$row->rsInvoiceId; ?><?php } ?>
+                                        <br>Awaiting server assignment
+                                    </small></div>
+                                <?php } elseif($row->submissionStatus === 'failed'){ ?>
+                                    <span class="label label-danger" title="<?php echo htmlspecialchars($row->lastError); ?>">Failed — retry</span>
+                                <?php } else { ?>
+                                    <span class="label label-default">New</span>
+                                <?php } ?>
+                            </td>
+                            <td class="text-right">
+                                <button type="button" class="btn btn-success btn-sm rs-create-order"
+                                    data-hostingid="<?php echo $row->hostingId; ?>"
+                                    data-productid="<?php echo (int)$row->inventoryId; ?>"
+                                    data-product="<?php echo htmlspecialchars($row->packageName, ENT_QUOTES); ?>"
+                                    data-billing="<?php echo htmlspecialchars($row->billingcycle, ENT_QUOTES); ?>"
+                                    data-hostname="<?php echo htmlspecialchars($row->domain, ENT_QUOTES); ?>"
+                                    <?php if(!$isSynced){ echo 'disabled title="Product not synced"'; } elseif($alreadySubmitted){ echo 'disabled title="Order already submitted — awaiting server assignment"'; } ?>>
+                                    <i class="fa fa-paper-plane"></i> <?php echo $alreadySubmitted ? 'Order Submitted' : $LANG['createOrder.Label']; ?>
+                                </button>
+                                <button type="button" class="btn btn-primary btn-sm rs-assign-server"
+                                    data-hostingid="<?php echo $row->hostingId; ?>"
+                                    data-hasrscustomer="<?php echo $hasRsCustomer ? '1' : '0'; ?>">
+                                    <i class="fa fa-server"></i> <?php echo $LANG['assignExistingServer.Label']; ?>
+                                </button>
+                            </td>
+                        </tr>
+                    <?php } ?>
+                </tbody>
+            </table>
+
+            <!-- Create Order Modal -->
+            <div class="modal fade" id="createOrderModal" tabindex="-1" role="dialog" aria-hidden="true">
+                <div class="modal-dialog">
+                    <div class="modal-content panel panel-primary">
+                        <div class="modal-header panel-heading">
+                            <button type="button" class="close" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>
+                            <h4 class="modal-title">Create Order via Order API</h4>
+                        </div>
+                        <form id="rsCreateOrderForm" method="post" action="<?php echo $modulelink ?>&action=createorder">
+                            <div class="modal-body panel-body">
+                                <input type="hidden" name="hostingId" id="co_hostingId" value="">
+                                <input type="hidden" name="configurationId" id="co_configurationId" value="">
+                                <table class="table table-condensed">
+                                    <tr><td><strong>Product</strong></td><td id="co_product">-</td></tr>
+                                    <tr><td><strong>Billing Cycle</strong></td><td id="co_billing">-</td></tr>
+                                    <tr><td><strong>Hostname</strong></td><td id="co_hostname">-</td></tr>
+                                </table>
+                                <div class="form-group">
+                                    <label for="co_paymentMethod">Payment Method</label>
+                                    <select class="form-control" name="paymentMethod" id="co_paymentMethod">
+                                        <option value="">Loading…</option>
+                                    </select>
+                                    <span class="help-block" id="co_paymentMethod_help">Gateway used for this order in your ReliableSite account.</span>
+                                </div>
+                                <div class="form-group">
+                                    <label for="co_promoCode">Reseller Promo Code <small class="text-muted">(optional)</small></label>
+                                    <input type="text" class="form-control" name="promoCode" id="co_promoCode" autocomplete="off" placeholder="Auto-applied when available">
+                                    <span class="help-block" id="co_promo_help">Checking for a reseller promo…</span>
+                                    <select class="form-control" id="co_promoSelect" style="display:none; margin-top:8px;">
+                                        <option value="">-- Select the matching reseller configuration --</option>
+                                    </select>
+                                </div>
+                                <div class="alert alert-warning" id="co_warning" style="display:none;"></div>
+                            </div>
+                            <div class="modal-footer panel-footer">
+                                <button type="button" class="btn btn-default" data-dismiss="modal">Cancel</button>
+                                <button type="submit" class="btn btn-success" id="btnCreateOrder"><i class="fa fa-paper-plane"></i> Create Order</button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Assign Server Modal -->
+            <div class="modal fade" id="assignServerModal" tabindex="-1" role="dialog" aria-hidden="true">
+                <div class="modal-dialog">
+                    <div class="modal-content panel panel-primary">
+                        <div class="modal-header panel-heading">
+                            <button type="button" class="close" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>
+                            <h4 class="modal-title">Assign Existing Server</h4>
+                        </div>
+                        <form id="rsAssignServerForm" method="post" action="<?php echo $modulelink ?>&action=assignserver">
+                            <div class="modal-body panel-body">
+                                <input type="hidden" name="hostingId" id="as_hostingId" value="">
+                                <div class="alert alert-info" id="as_noCustomer" style="display:none;">
+                                    This client has no linked ReliableSite customer yet &mdash; one will be created automatically when you assign the server.
+                                </div>
+                                <div class="form-group">
+                                    <label for="as_serverId">ReliableSite Server</label>
+                                    <select class="form-control" name="serverId" id="as_serverId">
+                                        <option value="">-- Select a server --</option>
+                                        <?php foreach($assignServers as $srv){ ?>
+                                            <option value="<?php echo htmlspecialchars($srv['serverId'], ENT_QUOTES); ?>"><?php echo htmlspecialchars($srv['serverLabel'] . ' (' . $srv['serverId'] . ')'); ?></option>
+                                        <?php } ?>
+                                    </select>
+                                    <span class="help-block">Only servers already in your ReliableSite inventory are listed. This bypasses the Order API.</span>
+                                </div>
+                            </div>
+                            <div class="modal-footer panel-footer">
+                                <button type="button" class="btn btn-default" data-dismiss="modal">Cancel</button>
+                                <button type="submit" class="btn btn-primary" id="btnAssignServer"><i class="fa fa-server"></i> Assign Server</button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            </div>
+
+            <script type="text/javascript">
+                jQuery(document).ready(function(){
+                    var modulelink = "<?php echo $modulelink ?>";
+                    var defaultPaymentMethod = "<?php echo htmlspecialchars($defaultPaymentMethod, ENT_QUOTES); ?>";
+
+                    jQuery('#as_serverId').select2({ dropdownParent: jQuery('#assignServerModal') });
+
+                    // ---- Create Order modal ----
+                    jQuery('.rs-create-order').on('click', function(){
+                        var btn = jQuery(this);
+                        jQuery('#co_hostingId').val(btn.data('hostingid'));
+                        jQuery('#co_configurationId').val('');
+                        jQuery('#co_product').text(btn.data('product'));
+                        jQuery('#co_billing').text(btn.data('billing'));
+                        jQuery('#co_hostname').text(btn.data('hostname'));
+                        jQuery('#co_warning').hide().text('');
+                        jQuery('#co_promoCode').val('');
+                        jQuery('#co_promoSelect').hide().empty();
+
+                        var productId = btn.data('productid');
+                        var hostingId = btn.data('hostingid');
+
+                        // Load payment methods
+                        var pmSelect = jQuery('#co_paymentMethod');
+                        pmSelect.html('<option value="">Loading…</option>');
+                        jQuery.ajax({
+                            url: modulelink + '&action=getpaymentmethods',
+                            method: 'get',
+                            data: { productId: productId }
+                        }).done(function(res){
+                            pmSelect.empty();
+                            if(res.success == 1 && res.paymentMethods.length){
+                                jQuery.each(res.paymentMethods, function(i, pm){
+                                    var sel = (pm.module === defaultPaymentMethod) ? 'selected' : '';
+                                    pmSelect.append(jQuery('<option>', { value: pm.module, text: pm.displayName, selected: sel ? true : false }));
+                                });
+                            } else {
+                                pmSelect.append(jQuery('<option>', { value: '', text: 'No payment methods returned' }));
+                                if(res.errors && res.errors.length){
+                                    jQuery('#co_warning').text(res.errors.join("\n")).show();
+                                }
+                            }
+                        });
+
+                        // Load reseller promo
+                        var promoHelp = jQuery('#co_promo_help');
+                        promoHelp.text('Checking for a reseller promo…');
+                        jQuery.ajax({
+                            url: modulelink + '&action=getresellerpromos',
+                            method: 'get',
+                            data: { hostingId: hostingId }
+                        }).done(function(res){
+                            var resolved = res.resolved;
+                            if(resolved && resolved.available && resolved.promoCode && !resolved.needsSelection){
+                                jQuery('#co_promoCode').val(resolved.promoCode);
+                                jQuery('#co_configurationId').val(resolved.configurationId || '');
+                                var priceTxt = (resolved.salePrice != null) ? (' — reseller price $' + resolved.salePrice + '/mo') : '';
+                                promoHelp.text('Reseller promo auto-applied' + priceTxt + '.');
+                            } else if(resolved && resolved.needsSelection && res.promoCodes && res.promoCodes.length){
+                                promoHelp.text('Select the reseller configuration that matches this product to apply its promo.');
+                                var sel = jQuery('#co_promoSelect');
+                                sel.empty().append(jQuery('<option>', { value: '', text: '-- Select reseller configuration --' }));
+                                jQuery.each(res.promoCodes, function(i, pc){
+                                    var label = 'Config ' + pc.configurationId + ' — ' + pc.promoCode + ' ($' + pc.salePrice + '/mo)';
+                                    sel.append(jQuery('<option>', { value: pc.promoCode, text: label, 'data-config': pc.configurationId }));
+                                });
+                                sel.show();
+                            } else if(res.errors && res.errors.length){
+                                promoHelp.text(res.errors.join(' '));
+                            } else {
+                                promoHelp.text('No reseller promo found; the order will use regular pricing. You may enter one manually.');
+                            }
+                        });
+
+                        jQuery('#createOrderModal').modal('show');
+                    });
+
+                    // When a reseller configuration is picked from the list
+                    jQuery('#co_promoSelect').on('change', function(){
+                        var opt = jQuery(this).find('option:selected');
+                        jQuery('#co_promoCode').val(jQuery(this).val());
+                        jQuery('#co_configurationId').val(opt.data('config') || '');
+                    });
+
+                    jQuery('#rsCreateOrderForm').submit(function(e){
+                        e.preventDefault();
+                        var btn = jQuery('#btnCreateOrder');
+                        btn.attr('disabled', true);
+                        var oldHtml = btn.html();
+                        btn.html('Creating…');
+
+                        jQuery.ajax({
+                            url: jQuery(this).attr('action'),
+                            method: 'post',
+                            data: jQuery(this).serialize()
+                        }).done(function(result){
+                            if(result.success == 1){
+                                jQuery('#createOrderModal').modal('hide');
+                                swal({ title: 'Success', text: 'Order created successfully at ReliableSite.', type: 'success' }, function(){ location.reload(); });
+                            } else {
+                                swal('Error', result.errors.join("\n"), 'error');
+                            }
+                            btn.html(oldHtml);
+                            btn.attr('disabled', false);
+                        }).fail(function(){
+                            swal('Error', 'The request failed. Please try again.', 'error');
+                            btn.html(oldHtml);
+                            btn.attr('disabled', false);
+                        });
+                    });
+
+                    // ---- Assign Server modal ----
+                    jQuery('.rs-assign-server').on('click', function(){
+                        var btn = jQuery(this);
+                        jQuery('#as_hostingId').val(btn.data('hostingid'));
+                        jQuery('#as_serverId').val('').trigger('change');
+                        if(btn.data('hasrscustomer') == 0){
+                            jQuery('#as_noCustomer').show();
+                        } else {
+                            jQuery('#as_noCustomer').hide();
+                        }
+                        jQuery('#assignServerModal').modal('show');
+                    });
+
+                    jQuery('#rsAssignServerForm').submit(function(e){
+                        e.preventDefault();
+                        var btn = jQuery('#btnAssignServer');
+                        if(!jQuery('#as_serverId').val()){
+                            swal('Error', 'Please select a server.', 'error');
+                            return;
+                        }
+                        btn.attr('disabled', true);
+                        var oldHtml = btn.html();
+                        btn.html('Assigning…');
+
+                        jQuery.ajax({
+                            url: jQuery(this).attr('action'),
+                            method: 'post',
+                            data: jQuery(this).serialize()
+                        }).done(function(result){
+                            if(result.success == 1){
+                                jQuery('#assignServerModal').modal('hide');
+                                swal({ title: 'Success', text: 'Server assigned successfully.', type: 'success' }, function(){ location.reload(); });
+                            } else {
+                                swal('Error', result.errors.join("\n"), 'error');
+                            }
+                            btn.html(oldHtml);
+                            btn.attr('disabled', false);
+                        }).fail(function(){
+                            swal('Error', 'The request failed. Please try again.', 'error');
+                            btn.html(oldHtml);
+                            btn.attr('disabled', false);
+                        });
+                    });
+                });
+            </script>
+            <?php
+        }
+        catch (Exception $e){
+            logActivity("ReliableSite: Error in pendingorders {$e->getMessage()} ");
+        }
+    }
+
     public function nullroutes($vars)
     {
         try{
@@ -3551,6 +3967,27 @@ EOF
             $importEnableCronEmail = rsGetSettings('import_enable_cron_email');
             $importSyncAdminId = (int) rsGetSettings('import_sync_admin_id');
             $excludedProducts = rsGetSettings('import_excluded_products');
+            $orderDefaultPaymentMethod = rsGetSettings('order_default_payment_method');
+
+            // Live Order API payment methods for the default-gateway dropdown (best effort).
+            $orderPaymentMethods = [];
+            try{
+                $orderApi = rs_getOrderAPIObj();
+                if(empty($orderApi->getErrors())){
+                    $pmResp = $orderApi->getPaymentMethods();
+                    if(!empty($pmResp['success']) && isset($pmResp['data']['paymentMethods']) && is_array($pmResp['data']['paymentMethods'])){
+                        foreach($pmResp['data']['paymentMethods'] as $pm){
+                            $mod = isset($pm['module']) ? $pm['module'] : '';
+                            if($mod !== ''){
+                                $orderPaymentMethods[$mod] = (isset($pm['displayName']) && $pm['displayName'] !== '') ? $pm['displayName'] : $mod;
+                            }
+                        }
+                    }
+                }
+            }
+            catch (Exception $e){
+                // Non-fatal — the field falls back to a manual text input.
+            }
 
             // Active admin users for the sync report recipient dropdown
             $syncReportAdmins = Capsule::table('tbladmins')
@@ -3761,6 +4198,34 @@ EOF
                                             Radio
                                         </label>
                                     </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Order API Section -->
+                <div class="row">
+                    <div class="col-md-12">
+                        <div class="panel panel-default">
+                            <div class="panel-heading">
+                                <h4 class="panel-title"><i class="fa fa-paper-plane"></i> Order API</h4>
+                            </div>
+                            <div class="panel-body">
+                                <div class="form-group mb-0">
+                                    <label for="order_default_payment_method">Default Payment Method</label>
+                                    <?php if(!empty($orderPaymentMethods)): ?>
+                                        <select class="form-control" id="order_default_payment_method" name="order_default_payment_method">
+                                            <option value="">-- None --</option>
+                                            <?php foreach($orderPaymentMethods as $pmModule => $pmName): ?>
+                                                <option value="<?php echo htmlspecialchars($pmModule, ENT_QUOTES); ?>" <?php echo ($pmModule === $orderDefaultPaymentMethod) ? 'selected' : ''; ?>><?php echo htmlspecialchars($pmName); ?></option>
+                                            <?php endforeach; ?>
+                                        </select>
+                                    <?php else: ?>
+                                        <input type="text" class="form-control" id="order_default_payment_method" name="order_default_payment_method" value="<?php echo htmlspecialchars($orderDefaultPaymentMethod, ENT_QUOTES); ?>" placeholder="e.g. banktransfer">
+                                        <span class="help-block">Could not load gateways from the Order API right now &mdash; enter the gateway module name manually.</span>
+                                    <?php endif; ?>
+                                    <span class="help-block">Pre-selected when creating orders from the <strong>Pending Orders</strong> tab. Can be overridden per order.</span>
                                 </div>
                             </div>
                         </div>

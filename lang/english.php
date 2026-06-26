@@ -26,3 +26,9 @@ $_ADDONLANG['serverId.Label'] = "RS Server Id";
 $_ADDONLANG['serverName.Label'] = "RS Server";
 
 $_ADDONLANG['manageServer.Label'] = "Manage";
+
+$_ADDONLANG['pendingOrders.Label'] = "Pending Orders";
+$_ADDONLANG['createOrder.Label'] = "Create Order";
+$_ADDONLANG['assignExistingServer.Label'] = "Assign Server";
+$_ADDONLANG['paymentMethod.Label'] = "Payment Method";
+$_ADDONLANG['promoCode.Label'] = "Promo Code";

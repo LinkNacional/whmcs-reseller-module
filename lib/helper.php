@@ -3,6 +3,7 @@
 use WHMCS\Database\Capsule;
 
 require_once __DIR__ . '/reliableSiteAPI.php';
+require_once __DIR__ . '/OrderAPI.php';
 require_once __DIR__ . '/Inventory_API.php';
 require_once __DIR__. '/Inventory_Sync_Product.php';
 
@@ -26,6 +27,17 @@ function rs_getAPIObj(){
     $apiObj->setError($errors);
 
     return $apiObj;
+}
+
+/**
+ * Build an Order API client. The client resolves and caches its own bearer
+ * token (separate from the v2 token used by rs_getAPIObj). Any auth/setup
+ * problems are exposed via $obj->getErrors().
+ *
+ * @return OrderAPI
+ */
+function rs_getOrderAPIObj(){
+    return new OrderAPI();
 }
 
 /**
@@ -90,6 +102,370 @@ function rs_getOrderedOS($rsServerId)
     catch (Exception $e) {
         logActivity("ReliableSite: Error in rs_getOrderedOS {$e->getMessage()} ");
         return null;
+    }
+}
+
+/**
+ * Reverse-map a WHMCS service into an Order API CreateOrderRequest.
+ *
+ * Uses the same sync mapping tables that drive product import:
+ *   - mod_reliablesite_sync           : WHMCS product  -> Inventory Product_Id
+ *   - mod_reliablesite_sync_addongroups: WHMCS config option -> Inventory Group_Id
+ *   - mod_reliablesite_sync_addons    : WHMCS sub-option     -> Inventory Addon_Id
+ *
+ * @param object $hosting               Row with id, packageid, billingcycle, domain
+ * @param string $paymentMethodOverride Gateway module chosen in the modal (optional)
+ * @param string $promoCode             Promo code to attach (optional)
+ * @return array [array|null $request, array $errors]
+ */
+function rs_buildCreateOrderRequest($hosting, $paymentMethodOverride = '', $promoCode = '')
+{
+    $errors = [];
+
+    // productId: WHMCS package -> Inventory Product_Id
+    $sync = Capsule::table('mod_reliablesite_sync')
+        ->where('product_id', $hosting->packageid)
+        ->first(['inventory_id']);
+    if (!$sync || empty($sync->inventory_id)) {
+        $errors[] = "This product is not synced from ReliableSite inventory; an Order API order cannot be created for it.";
+        return [null, $errors];
+    }
+    $request = ['productId' => (int) $sync->inventory_id];
+
+    // billingCycle: WHMCS value -> Order API enum (strict; never guess)
+    $cycleMap = [
+        'Monthly'       => 'monthly',
+        'Quarterly'     => 'quarterly',
+        'Semi-Annually' => 'semiannually',
+        'Annually'      => 'annually',
+        'Biennially'    => 'biennially',
+        'Triennially'   => 'triennially',
+    ];
+    $cycle = isset($hosting->billingcycle) ? trim($hosting->billingcycle) : '';
+    if (!isset($cycleMap[$cycle])) {
+        $errors[] = "Billing cycle '" . ($cycle === '' ? '(empty)' : $cycle) . "' is not supported by the Order API.";
+        return [null, $errors];
+    }
+    $request['billingCycle'] = $cycleMap[$cycle];
+
+    // hostname: stored in tblhosting.domain for dedicated-server products
+    $hostname = isset($hosting->domain) ? trim($hosting->domain) : '';
+    if ($hostname === '') {
+        $errors[] = "This service has no hostname set; add one before creating the order.";
+        return [null, $errors];
+    }
+    $request['hostname'] = $hostname;
+
+    // paymentMethod: explicit modal override -> configured default
+    $paymentMethod = ($paymentMethodOverride !== '') ? $paymentMethodOverride : rsGetSettings('order_default_payment_method');
+    if (empty($paymentMethod)) {
+        $errors[] = "No payment method selected and no default is configured under Products / Settings.";
+        return [null, $errors];
+    }
+    $request['paymentMethod'] = $paymentMethod;
+
+    // configOptions: { Group_Id : Addon_Id } from the customer's selections (strict)
+    $configOptions = [];
+    $unmapped = [];
+    $selections = Capsule::table('tblhostingconfigoptions')
+        ->where('relid', $hosting->id)
+        ->get(['configid', 'optionid']);
+
+    foreach ($selections as $sel) {
+        if (empty($sel->optionid)) {
+            continue; // quantity-type / unset option — nothing to map
+        }
+        $grp = Capsule::table('mod_reliablesite_sync_addongroups')
+            ->where('configoption_id', $sel->configid)
+            ->where('whmcs_product_id', $hosting->packageid)
+            ->first(['addon_group_id']);
+        $sub = Capsule::table('mod_reliablesite_sync_addons')
+            ->where('configoptionsub_id', $sel->optionid)
+            ->where('whmcs_product_id', $hosting->packageid)
+            ->first(['inventory_addon_id']);
+
+        if ($grp && $sub) {
+            $configOptions[(string) $grp->addon_group_id] = (int) $sub->inventory_addon_id;
+        } else {
+            $optName = Capsule::table('tblproductconfigoptions')
+                ->where('id', $sel->configid)
+                ->value('optionname');
+            $unmapped[] = $optName ? $optName : ('config option #' . $sel->configid);
+        }
+    }
+
+    if (!empty($unmapped)) {
+        $errors[] = "These configuration options are not mapped to ReliableSite inventory (re-sync the product): " . implode(', ', $unmapped);
+        return [null, $errors];
+    }
+
+    // Cast to object so an empty selection serializes as {} not [].
+    $request['configOptions'] = (object) $configOptions;
+
+    if ($promoCode !== '') {
+        $request['promoCode'] = $promoCode;
+    }
+
+    return [$request, $errors];
+}
+
+/**
+ * Normalize the promoCodes array from a getResellerPromoCodes() response.
+ *
+ * @return array List of ['configurationId','promoCode','regularPrice','salePrice']
+ */
+function rs_resellerPromoRows($resp)
+{
+    $rows = [];
+    if (isset($resp['data']['promoCodes']) && is_array($resp['data']['promoCodes'])) {
+        foreach ($resp['data']['promoCodes'] as $pc) {
+            $rows[] = [
+                'configurationId' => isset($pc['configurationId']) ? (int) $pc['configurationId'] : 0,
+                'promoCode'       => isset($pc['promoCode']) ? $pc['promoCode'] : null,
+                'regularPrice'    => isset($pc['regularPrice']) ? (float) $pc['regularPrice'] : null,
+                'salePrice'       => isset($pc['salePrice']) ? (float) $pc['salePrice'] : null,
+            ];
+        }
+    }
+    return $rows;
+}
+
+/**
+ * Persist a learned WHMCS product -> reseller configurationId mapping so future
+ * orders for the product auto-apply the matching reseller promo.
+ */
+function rs_setProductConfigurationId($whmcsProductId, $configurationId)
+{
+    try {
+        Capsule::table('mod_reliablesite_sync')
+            ->where('product_id', $whmcsProductId)
+            ->update(['configuration_id' => (int) $configurationId]);
+    } catch (Exception $e) {
+        logActivity("ReliableSite: Error saving configuration_id {$e->getMessage()}");
+    }
+}
+
+/**
+ * Resolve the reseller promo to auto-apply for a product, built defensively
+ * because the reseller pricing feed's configurationId is not guaranteed to equal
+ * the Inventory Product_Id:
+ *   1. use a previously learned configuration_id if present;
+ *   2. else try configurationId == Inventory Product_Id;
+ *   3. else flag needsSelection so the admin picks once (and we then learn it).
+ *
+ * @return array {available, promoCode, salePrice, regularPrice, configurationId,
+ *                needsSelection, message}
+ */
+function rs_resolveResellerPromo($whmcsProductId, $inventoryId)
+{
+    $result = [
+        'available'       => true,
+        'promoCode'       => null,
+        'salePrice'       => null,
+        'regularPrice'    => null,
+        'configurationId' => null,
+        'needsSelection'  => false,
+        'message'         => '',
+    ];
+
+    try {
+        $api = rs_getOrderAPIObj();
+        $setupErrors = $api->getErrors();
+        if (!empty($setupErrors)) {
+            $result['available'] = false;
+            $result['message'] = implode('; ', $setupErrors);
+            return $result;
+        }
+
+        // 1. Previously learned configuration id.
+        $storedConfigId = Capsule::table('mod_reliablesite_sync')
+            ->where('product_id', $whmcsProductId)
+            ->value('configuration_id');
+
+        if (!empty($storedConfigId)) {
+            $resp = $api->getResellerPromoCodes((int) $storedConfigId);
+            $rows = rs_resellerPromoRows($resp);
+            if (!empty($rows)) {
+                $row = $rows[0];
+                $result['promoCode'] = $row['promoCode'];
+                $result['salePrice'] = $row['salePrice'];
+                $result['regularPrice'] = $row['regularPrice'];
+                $result['configurationId'] = (int) $storedConfigId;
+                return $result;
+            }
+        }
+
+        // 2. Assume configurationId == Inventory Product_Id.
+        $resp = $api->getResellerPromoCodes((int) $inventoryId);
+
+        if (isset($resp['httpCode']) && (int) $resp['httpCode'] === 403) {
+            $result['available'] = false;
+            $result['message'] = 'Reseller promo codes are not available for this account.';
+            return $result;
+        }
+
+        $rows = rs_resellerPromoRows($resp);
+
+        // Exact match on the guessed id.
+        foreach ($rows as $row) {
+            if ((int) $row['configurationId'] === (int) $inventoryId) {
+                rs_setProductConfigurationId($whmcsProductId, (int) $inventoryId);
+                $result['promoCode'] = $row['promoCode'];
+                $result['salePrice'] = $row['salePrice'];
+                $result['regularPrice'] = $row['regularPrice'];
+                $result['configurationId'] = (int) $inventoryId;
+                return $result;
+            }
+        }
+
+        // Single row returned (server-side filtered) -> trust and learn it.
+        if (count($rows) === 1) {
+            $row = $rows[0];
+            rs_setProductConfigurationId($whmcsProductId, (int) $row['configurationId']);
+            $result['promoCode'] = $row['promoCode'];
+            $result['salePrice'] = $row['salePrice'];
+            $result['regularPrice'] = $row['regularPrice'];
+            $result['configurationId'] = (int) $row['configurationId'];
+            return $result;
+        }
+
+        if (count($rows) > 1) {
+            $result['needsSelection'] = true;
+            $result['message'] = 'Multiple reseller configurations found; select the matching one.';
+        } else {
+            $result['message'] = 'No reseller promo found for this product; the order will use regular pricing.';
+        }
+        return $result;
+    }
+    catch (Exception $e) {
+        logActivity("ReliableSite: Error in rs_resolveResellerPromo {$e->getMessage()}");
+        $result['available'] = false;
+        $result['message'] = 'Could not load reseller promo codes.';
+        return $result;
+    }
+}
+
+/**
+ * Derive a ReliableSite customer username from a WHMCS client. Uses the email
+ * local-part (alphanumeric only) plus the client id for uniqueness, padded to
+ * the 5-character minimum the customer API expects.
+ */
+function rs_deriveResellerUsername($email, $clientId)
+{
+    $local = strtolower(explode('@', (string) $email)[0]);
+    $base = preg_replace('/[^a-z0-9]/', '', $local);
+    if (strlen($base) < 3) {
+        $base = 'user';
+    }
+    $username = $base . (int) $clientId;
+    if (strlen($username) < 5) {
+        $username = str_pad($username, 5, '0');
+    }
+    return $username;
+}
+
+/**
+ * Look up an existing ReliableSite reseller customer by email address.
+ *
+ * @return array|null ['userId','userName'] or null when not found
+ */
+function rs_findResellerCustomerByEmail($api, $email)
+{
+    $resp = $api->getCustomers(1, $email, 'EmailAddress');
+    if (!empty($resp['success']) && isset($resp['data']) && is_array($resp['data'])) {
+        foreach ($resp['data'] as $cust) {
+            if (isset($cust['userId'])) {
+                return [
+                    'userId' => $cust['userId'],
+                    'userName' => isset($cust['userName']) ? $cust['userName'] : '',
+                ];
+            }
+        }
+    }
+    return null;
+}
+
+/**
+ * Ensure a ReliableSite reseller customer exists for a WHMCS client and is
+ * mapped locally, creating the customer automatically when needed. Resolves the
+ * "exists remotely but unmapped locally" case by matching on email first.
+ *
+ * @return array ['success'=>bool, 'rsUserId'=>int|null, 'rsUserName'=>string|null, 'errors'=>[]]
+ */
+function rs_ensureResellerCustomer($clientId)
+{
+    $result = ['success' => false, 'rsUserId' => null, 'rsUserName' => null, 'errors' => []];
+
+    try {
+        $clientId = (int) $clientId;
+        if ($clientId <= 0) {
+            $result['errors'][] = 'Invalid client.';
+            return $result;
+        }
+
+        // Already mapped locally?
+        $existing = Capsule::table('mod_reliablesite_customers')
+            ->where('clientId', $clientId)
+            ->first(['rsUserId', 'rsUserName']);
+        if ($existing) {
+            $result['success'] = true;
+            $result['rsUserId'] = $existing->rsUserId;
+            $result['rsUserName'] = $existing->rsUserName;
+            return $result;
+        }
+
+        $client = Capsule::table('tblclients')->where('id', $clientId)->first(['email']);
+        if (!$client || empty($client->email)) {
+            $result['errors'][] = 'Could not load the WHMCS client email to create a ReliableSite customer.';
+            return $result;
+        }
+
+        $api = rs_getAPIObj();
+
+        // 1. Reuse a ReliableSite customer that already exists for this email.
+        $rsUser = rs_findResellerCustomerByEmail($api, $client->email);
+
+        // 2. Otherwise create one.
+        if (!$rsUser) {
+            $username = rs_deriveResellerUsername($client->email, $clientId);
+            $password = bin2hex(random_bytes(8));
+            $addResp = $api->addCustomer($username, $client->email, $password);
+
+            if (!empty($addResp['success']) && $addResp['success'] === true) {
+                // Resolve the id of the freshly created customer.
+                $rsUser = rs_findResellerCustomerByEmail($api, $client->email);
+                if (!$rsUser) {
+                    // Created but could not resolve the id; fall back to the username.
+                    $rsUser = ['userId' => 0, 'userName' => $username];
+                }
+            } else {
+                // Creation failed — it may already exist remotely; try once more.
+                $rsUser = rs_findResellerCustomerByEmail($api, $client->email);
+                if (!$rsUser) {
+                    $result['errors'] = !empty($addResp['errors']) ? $addResp['errors'] : ['Failed to create the ReliableSite customer.'];
+                    return $result;
+                }
+            }
+        }
+
+        // 3. Persist the WHMCS client -> ReliableSite customer mapping.
+        Capsule::connection()->table('mod_reliablesite_customers')->insert([
+            'clientId' => $clientId,
+            'rsUserId' => (int) $rsUser['userId'],
+            'rsUserName' => $rsUser['userName'],
+            'created_at' => date('Y-m-d H:i:s'),
+            'updated_at' => date('Y-m-d H:i:s'),
+        ]);
+
+        $result['success'] = true;
+        $result['rsUserId'] = (int) $rsUser['userId'];
+        $result['rsUserName'] = $rsUser['userName'];
+        return $result;
+    }
+    catch (Exception $e) {
+        logActivity("ReliableSite: Error in rs_ensureResellerCustomer {$e->getMessage()}");
+        $result['errors'][] = 'An unexpected error occurred while creating the ReliableSite customer.';
+        return $result;
     }
 }
 
@@ -747,6 +1123,7 @@ function rs_adminNavTabs($modulelink, $currentAction)
     $tabs = [
         'customers' => ['label' => 'Manage Users', 'icon' => 'fa-users'],
         'servers' => ['label' => 'Manage Servers', 'icon' => 'fa-server'],
+        'pendingorders' => ['label' => 'Pending Orders', 'icon' => 'fa-shopping-cart'],
         'nullroutes' => ['label' => 'Null Routes', 'icon' => 'fa-ban'],
         'ddoshistory' => ['label' => 'DDoS History', 'icon' => 'fa-shield'],
         'products' => ['label' => 'Products / Settings', 'icon' => 'fa-cube'],

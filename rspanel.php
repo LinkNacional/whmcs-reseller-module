@@ -31,7 +31,7 @@ function rspanel_config()
         'description' => 'Reseller module to manage ReliableSite dedicated servers.',
         'author' => 'ReliableSite.Net LLC',
         'language' => 'english',
-        'version' => '6.1',
+        'version' => '6.2',
         'fields' => [
             'apiKey' => [
                 'FriendlyName' => 'API Key',
@@ -115,12 +115,21 @@ function rspanel_activate()
                 $table->integer('configoptions_group_id');
                 $table->integer('last_sync');
                 $table->boolean('skip_price_sync')->default(false);
+                // Learned reseller pricing-feed configuration id (for Order API promo auto-apply).
+                $table->integer('configuration_id')->nullable();
             });
         }
-        elseif (!Capsule::schema()->hasColumn('mod_reliablesite_sync', 'skip_price_sync')) {
-            Capsule::schema()->table('mod_reliablesite_sync', function ($table) {
-                $table->boolean('skip_price_sync')->default(false);
-            });
+        else {
+            if (!Capsule::schema()->hasColumn('mod_reliablesite_sync', 'skip_price_sync')) {
+                Capsule::schema()->table('mod_reliablesite_sync', function ($table) {
+                    $table->boolean('skip_price_sync')->default(false);
+                });
+            }
+            if (!Capsule::schema()->hasColumn('mod_reliablesite_sync', 'configuration_id')) {
+                Capsule::schema()->table('mod_reliablesite_sync', function ($table) {
+                    $table->integer('configuration_id')->nullable();
+                });
+            }
         }
 
         if (!Capsule::schema()->hasTable('mod_reliablesite_sync_addongroups')){
@@ -146,6 +155,29 @@ function rspanel_activate()
                 $table->increments('id');
                 $table->integer('date');
                 $table->text('log');
+            });
+        }
+
+        // Tracks Order API submissions per WHMCS service (distinct from
+        // mod_reliablesite_orders, which records an assigned server).
+        if (!Capsule::schema()->hasTable('mod_reliablesite_order_submissions')){
+            Capsule::schema()->create('mod_reliablesite_order_submissions', function ($table) {
+                $table->increments('id');
+                $table->integer('hostingId');
+                $table->string('idempotencyKey', 100);
+                $table->integer('rsOrderId')->nullable();
+                $table->integer('rsInvoiceId')->nullable();
+                $table->string('rsProductIds')->nullable();
+                $table->integer('rsProductId')->nullable();
+                $table->string('paymentMethod', 100)->nullable();
+                $table->string('billingCycle', 30)->nullable();
+                $table->string('promoCode', 100)->nullable();
+                $table->string('status', 20)->default('pending'); // pending | submitted | failed
+                $table->text('lastError')->nullable();
+                $table->boolean('replayed')->default(false);
+                $table->timestamps();
+                $table->index('hostingId');
+                $table->unique('idempotencyKey');
             });
         }
 
@@ -244,6 +276,44 @@ function rspanel_upgrade($vars)
     } catch (\Exception $e) {
         // Non-fatal
     }
+
+    // v6.2 — Order API support: learned reseller configuration id for promo auto-apply.
+    try {
+        if (Capsule::schema()->hasTable('mod_reliablesite_sync')
+            && !Capsule::schema()->hasColumn('mod_reliablesite_sync', 'configuration_id')) {
+            Capsule::schema()->table('mod_reliablesite_sync', function ($table) {
+                $table->integer('configuration_id')->nullable();
+            });
+        }
+    } catch (\Exception $e) {
+        // Non-fatal
+    }
+
+    // v6.2 — Order API support: submission tracking table.
+    try {
+        if (!Capsule::schema()->hasTable('mod_reliablesite_order_submissions')) {
+            Capsule::schema()->create('mod_reliablesite_order_submissions', function ($table) {
+                $table->increments('id');
+                $table->integer('hostingId');
+                $table->string('idempotencyKey', 100);
+                $table->integer('rsOrderId')->nullable();
+                $table->integer('rsInvoiceId')->nullable();
+                $table->string('rsProductIds')->nullable();
+                $table->integer('rsProductId')->nullable();
+                $table->string('paymentMethod', 100)->nullable();
+                $table->string('billingCycle', 30)->nullable();
+                $table->string('promoCode', 100)->nullable();
+                $table->string('status', 20)->default('pending');
+                $table->text('lastError')->nullable();
+                $table->boolean('replayed')->default(false);
+                $table->timestamps();
+                $table->index('hostingId');
+                $table->unique('idempotencyKey');
+            });
+        }
+    } catch (\Exception $e) {
+        // Non-fatal
+    }
 }
 
 /**
@@ -329,6 +399,15 @@ function rspanel_output($vars)
     }
     else if($action == 'saveimportproductsetting'){
         rspanel_saveimportproductsetting($vars);
+    }
+    else if($action == 'createorder'){
+        rspanel_create_order();
+    }
+    else if($action == 'getpaymentmethods'){
+        rspanel_get_payment_methods();
+    }
+    else if($action == 'getresellerpromos'){
+        rspanel_get_reseller_promos();
     }
     else{
         $dispatcher = new AdminDispatcher();
@@ -545,12 +624,16 @@ function rspanel_assign_server(){
 
                 $clientId = $hosting->client->id;
 
-                $client = Capsule::table("mod_reliablesite_customers")
-                        ->select('rsUserId','rsUserName')
-                        ->where('clientId', $clientId)
-                        ->first();
+                // Ensure a ReliableSite customer exists for this client, creating
+                // one automatically when none is mapped yet.
+                $ensureCustomer = rs_ensureResellerCustomer($clientId);
 
-                if($client){
+                if($ensureCustomer['success'] == true){
+
+                    $client = (object) [
+                        'rsUserId' => $ensureCustomer['rsUserId'],
+                        'rsUserName' => $ensureCustomer['rsUserName'],
+                    ];
 
                     //check if already assigned
                     $order = Capsule::table("mod_reliablesite_orders")
@@ -614,6 +697,13 @@ function rspanel_assign_server(){
                                         'updated_at' => date('Y-m-d H:m:i')
                                         )
                                     );
+
+                                    // Activate the WHMCS service so the customer can
+                                    // manage the server from the client area (the
+                                    // "Manage Server" button requires Active status).
+                                    Capsule::table('tblhosting')
+                                        ->where('id', $hostingId)
+                                        ->update(['domainstatus' => 'Active']);
                                 }
                             }
                             else{
@@ -627,7 +717,7 @@ function rspanel_assign_server(){
                     }
                 }
                 else{
-                    $errors[] = "Customer does not exist. Please create it first";
+                    $errors = $ensureCustomer['errors'];
                 }
             }
             else{
@@ -1738,6 +1828,7 @@ function rspanel_saveimportproductsetting($vars){
         $importExcludedProducts = isset($_POST['import_excluded_products']) ? $_POST['import_excluded_products'] : [];
         $skipPriceSyncProducts = isset($_POST['skip_price_sync']) ? $_POST['skip_price_sync'] : [];
         $syncCronFrequency = isset($_POST['sync_cron_frequency']) ? $_POST['sync_cron_frequency'] : '*/15 * * * *';
+        $orderDefaultPaymentMethod = isset($_POST['order_default_payment_method']) ? trim($_POST['order_default_payment_method']) : '';
 
         if(empty($importPackageGroup)){
             $errors[] = "Please Select Product Group";
@@ -1780,6 +1871,7 @@ function rspanel_saveimportproductsetting($vars){
             rsSaveSettings('import_sync_admin_id', $importSyncAdminId);
             rsSaveSettings('sync_cron_frequency', $syncCronFrequency);
             rsSaveSettings('import_excluded_products', $importExcludedProducts);
+            rsSaveSettings('order_default_payment_method', $orderDefaultPaymentMethod);
 
             $skipPriceSyncIds = array_values(array_filter(array_map('intval', (array)$skipPriceSyncProducts)));
             Capsule::table('mod_reliablesite_sync')->update(['skip_price_sync' => 0]);
@@ -1800,4 +1892,264 @@ function rspanel_saveimportproductsetting($vars){
         logActivity("ReliableSite: Error in Save Import setting {$e->getMessage()}");
     }
 
+}
+
+/**
+ * Create an order at ReliableSite via the Order API for a pending WHMCS service.
+ * Triggered manually from the Pending Orders tab. Records the submission so the
+ * service is not re-submitted, and treats an idempotency replay as success.
+ */
+function rspanel_create_order(){
+    $success = 0;
+    $errors = [];
+
+    try{
+        $hostingId = isset($_POST['hostingId']) ? (int) $_POST['hostingId'] : 0;
+        $paymentMethod = isset($_POST['paymentMethod']) ? trim($_POST['paymentMethod']) : '';
+        $promoCode = isset($_POST['promoCode']) ? trim($_POST['promoCode']) : '';
+        $configurationId = isset($_POST['configurationId']) ? (int) $_POST['configurationId'] : 0;
+
+        if(!$hostingId){
+            $errors[] = "Please select a service";
+        }
+
+        $hosting = null;
+        if(empty($errors)){
+            $hosting = Capsule::table('tblhosting AS h')
+                ->leftJoin('tblproducts AS p', 'p.id', '=', 'h.packageid')
+                ->where('h.id', $hostingId)
+                ->first(['h.id', 'h.packageid', 'h.billingcycle', 'h.domain', 'h.domainstatus', 'p.servertype']);
+
+            if(!$hosting || $hosting->servertype !== 'autorelease'){
+                $errors[] = "Invalid service.";
+            }
+            else if($hosting->domainstatus !== 'Pending'){
+                $errors[] = "Only services in Pending status can be submitted to the Order API.";
+            }
+        }
+
+        if(empty($errors)){
+            $assigned = Capsule::table('mod_reliablesite_orders')->where('hostingId', $hostingId)->first();
+            if($assigned){
+                $errors[] = "A server is already assigned to this service.";
+            }
+
+            $submitted = Capsule::table('mod_reliablesite_order_submissions')
+                ->where('hostingId', $hostingId)
+                ->where('status', 'submitted')
+                ->first();
+            if($submitted){
+                $errors[] = "An order has already been submitted for this service (RS Order #" . (int) $submitted->rsOrderId . ").";
+            }
+        }
+
+        $request = null;
+        if(empty($errors)){
+            // If the admin picked a reseller configuration in the modal, learn it.
+            if($configurationId > 0){
+                rs_setProductConfigurationId($hosting->packageid, $configurationId);
+            }
+
+            // Auto-resolve the reseller promo when the admin didn't supply one.
+            if($promoCode === ''){
+                $invId = Capsule::table('mod_reliablesite_sync')
+                    ->where('product_id', $hosting->packageid)
+                    ->value('inventory_id');
+                if(!empty($invId)){
+                    $promo = rs_resolveResellerPromo($hosting->packageid, (int) $invId);
+                    if(!empty($promo['promoCode']) && empty($promo['needsSelection'])){
+                        $promoCode = $promo['promoCode'];
+                    }
+                }
+            }
+
+            list($request, $mapErrors) = rs_buildCreateOrderRequest($hosting, $paymentMethod, $promoCode);
+            if(!empty($mapErrors)){
+                $errors = $mapErrors;
+            }
+        }
+
+        if(empty($errors)){
+            // Generate-or-reuse the idempotency key. The pending row is written
+            // BEFORE the POST so a retry after a timeout reuses the same key and
+            // the server replays the original order rather than creating a duplicate.
+            $existingRow = Capsule::table('mod_reliablesite_order_submissions')
+                ->where('hostingId', $hostingId)
+                ->whereIn('status', ['pending', 'failed'])
+                ->orderBy('id', 'desc')
+                ->first();
+
+            if($existingRow){
+                $idempotencyKey = $existingRow->idempotencyKey;
+                Capsule::table('mod_reliablesite_order_submissions')
+                    ->where('id', $existingRow->id)
+                    ->update([
+                        'status' => 'pending',
+                        'paymentMethod' => $request['paymentMethod'],
+                        'billingCycle' => $request['billingCycle'],
+                        'promoCode' => ($promoCode !== '' ? $promoCode : null),
+                        'rsProductId' => $request['productId'],
+                        'lastError' => null,
+                        'updated_at' => date('Y-m-d H:i:s'),
+                    ]);
+            }
+            else{
+                $idempotencyKey = 'rspanel-' . $hostingId . '-' . bin2hex(random_bytes(8));
+                Capsule::connection()->table('mod_reliablesite_order_submissions')->insert([
+                    'hostingId' => $hostingId,
+                    'idempotencyKey' => $idempotencyKey,
+                    'paymentMethod' => $request['paymentMethod'],
+                    'billingCycle' => $request['billingCycle'],
+                    'promoCode' => ($promoCode !== '' ? $promoCode : null),
+                    'rsProductId' => $request['productId'],
+                    'status' => 'pending',
+                    'created_at' => date('Y-m-d H:i:s'),
+                    'updated_at' => date('Y-m-d H:i:s'),
+                ]);
+            }
+
+            $api = rs_getOrderAPIObj();
+            $setupErrors = $api->getErrors();
+            if(!empty($setupErrors)){
+                Capsule::table('mod_reliablesite_order_submissions')
+                    ->where('idempotencyKey', $idempotencyKey)
+                    ->update(['status' => 'failed', 'lastError' => implode('; ', $setupErrors), 'updated_at' => date('Y-m-d H:i:s')]);
+                $errors = $setupErrors;
+            }
+            else{
+                $resp = $api->createOrder($request, $idempotencyKey);
+                $httpCode = isset($resp['httpCode']) ? (int) $resp['httpCode'] : 0;
+                $data = (isset($resp['data']) && is_array($resp['data'])) ? $resp['data'] : [];
+
+                // 201 (fresh or replayed) is success. 409 = same key, different body
+                // (a genuine conflict) — surfaced as an error for the admin to review.
+                if($httpCode === 201 || ($httpCode === 200 && isset($data['orderId']))){
+                    Capsule::table('mod_reliablesite_order_submissions')
+                        ->where('idempotencyKey', $idempotencyKey)
+                        ->update([
+                            'rsOrderId' => isset($data['orderId']) ? (int) $data['orderId'] : null,
+                            'rsInvoiceId' => isset($data['invoiceId']) ? (int) $data['invoiceId'] : null,
+                            'rsProductIds' => isset($data['productIds']) ? $data['productIds'] : null,
+                            'rsProductId' => isset($data['productId']) ? (int) $data['productId'] : $request['productId'],
+                            'replayed' => !empty($data['replayed']) ? 1 : 0,
+                            'status' => 'submitted',
+                            'lastError' => null,
+                            'updated_at' => date('Y-m-d H:i:s'),
+                        ]);
+                    $success = 1;
+                }
+                else{
+                    $failMsg = !empty($resp['errors']) ? implode('; ', $resp['errors']) : 'Order creation failed.';
+                    Capsule::table('mod_reliablesite_order_submissions')
+                        ->where('idempotencyKey', $idempotencyKey)
+                        ->update(['status' => 'failed', 'lastError' => $failMsg, 'updated_at' => date('Y-m-d H:i:s')]);
+                    $errors = !empty($resp['errors']) ? $resp['errors'] : ['Order creation failed.'];
+                }
+            }
+        }
+    }
+    catch (Exception $e){
+        logActivity("ReliableSite: Error in Create Order {$e->getMessage()}");
+        $errors[] = "An unexpected error occurred while creating the order.";
+    }
+
+    header('Content-Type: application/json');
+    echo json_encode(array('success' => $success, 'errors' => $errors));
+    exit();
+}
+
+/**
+ * Return the Order API payment methods (optionally filtered by product) as JSON
+ * for the Create Order modal's gateway dropdown.
+ */
+function rspanel_get_payment_methods(){
+    $success = 0;
+    $errors = [];
+    $paymentMethods = [];
+
+    try{
+        $productId = isset($_REQUEST['productId']) ? (int) $_REQUEST['productId'] : 0;
+
+        $api = rs_getOrderAPIObj();
+        $setupErrors = $api->getErrors();
+        if(!empty($setupErrors)){
+            $errors = $setupErrors;
+        }
+        else{
+            $resp = $api->getPaymentMethods($productId ?: null);
+            if(!empty($resp['success']) && isset($resp['data']['paymentMethods']) && is_array($resp['data']['paymentMethods'])){
+                foreach($resp['data']['paymentMethods'] as $pm){
+                    $module = isset($pm['module']) ? $pm['module'] : '';
+                    $paymentMethods[] = [
+                        'module' => $module,
+                        'displayName' => isset($pm['displayName']) && $pm['displayName'] !== '' ? $pm['displayName'] : $module,
+                    ];
+                }
+                $success = 1;
+            }
+            else{
+                $errors = !empty($resp['errors']) ? $resp['errors'] : ['Could not load payment methods.'];
+            }
+        }
+    }
+    catch (Exception $e){
+        logActivity("ReliableSite: Error in Get Payment Methods {$e->getMessage()}");
+        $errors[] = "An unexpected error occurred while loading payment methods.";
+    }
+
+    header('Content-Type: application/json');
+    echo json_encode(array('success' => $success, 'errors' => $errors, 'paymentMethods' => $paymentMethods));
+    exit();
+}
+
+/**
+ * Return reseller promo codes (full list + best-effort auto-resolution for the
+ * service's product) as JSON for the Create Order modal.
+ */
+function rspanel_get_reseller_promos(){
+    $success = 0;
+    $errors = [];
+    $promoCodes = [];
+    $resolved = null;
+
+    try{
+        $hostingId = isset($_REQUEST['hostingId']) ? (int) $_REQUEST['hostingId'] : 0;
+        $packageId = 0;
+        $inventoryId = 0;
+
+        if($hostingId){
+            $packageId = (int) Capsule::table('tblhosting')->where('id', $hostingId)->value('packageid');
+        }
+        if($packageId){
+            $inventoryId = (int) Capsule::table('mod_reliablesite_sync')->where('product_id', $packageId)->value('inventory_id');
+        }
+
+        $api = rs_getOrderAPIObj();
+        $setupErrors = $api->getErrors();
+        if(!empty($setupErrors)){
+            $errors = $setupErrors;
+        }
+        else{
+            $resp = $api->getResellerPromoCodes();
+            if(isset($resp['httpCode']) && (int) $resp['httpCode'] === 403){
+                $errors[] = "Reseller promo codes are not available for this account.";
+            }
+            else{
+                $promoCodes = rs_resellerPromoRows($resp);
+                $success = 1;
+            }
+
+            if($packageId && $inventoryId){
+                $resolved = rs_resolveResellerPromo($packageId, $inventoryId);
+            }
+        }
+    }
+    catch (Exception $e){
+        logActivity("ReliableSite: Error in Get Reseller Promos {$e->getMessage()}");
+        $errors[] = "An unexpected error occurred while loading reseller promo codes.";
+    }
+
+    header('Content-Type: application/json');
+    echo json_encode(array('success' => $success, 'errors' => $errors, 'promoCodes' => $promoCodes, 'resolved' => $resolved));
+    exit();
 }
