@@ -1674,13 +1674,14 @@ function rspanel_getblockips($vars){
                 }
 
                 if($blockOk){
-                    $resp = $rsAPIObj->getReverseDNSIPs($ipAddressId);
-                    if($resp['success'] == true){
+                    // Falls back to local CIDR expansion when the API returns no
+                    // IPs for this block (e.g. single-IP /32 blocks).
+                    $ips = rs_getBlockIps($rsAPIObj, $ipAddressId, $ipAddressList);
+                    if(!empty($ips)){
                         $success = 1;
-                        $ips = $resp['data'];
                     }
                     else{
-                        $errors = $resp['errors'];
+                        $errors[] = "No IP addresses are available for this IP block.";
                     }
                 }
                 else{

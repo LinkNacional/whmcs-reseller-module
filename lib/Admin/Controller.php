@@ -3363,13 +3363,11 @@ EOF
                     }
 
                     if($ipAddressId > 0){
-                        //get rDNS IP List
-                        $getReverseDNSIPResp = $apiObj->getReverseDNSIPs($ipAddressId);
-                        if($getReverseDNSIPResp['success'] == true){
-                            $rDNSIPs = $getReverseDNSIPResp['data'];
-                        }
-                        else{
-                            $errors = $getReverseDNSIPResp['errors'];
+                        //get rDNS IP List (falls back to local CIDR expansion when the
+                        //API returns no IPs for this block, e.g. single-IP /32 blocks)
+                        $rDNSIPs = rs_getBlockIps($apiObj, $ipAddressId, $ipAddressList);
+                        if(empty($rDNSIPs)){
+                            $errors[] = "No IP addresses are available for reverse DNS on this IP block.";
                         }
                     }
                 }

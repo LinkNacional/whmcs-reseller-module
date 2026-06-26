@@ -672,6 +672,64 @@ function CidrToIpRange($ipv4, $gateway) {
     return $ips;
 }
 
+/**
+ * Resolve the list of usable IP addresses for an IP block, used by the reverse
+ * DNS and DDoS single-IP pickers.
+ *
+ * The primary source is the API's rDNS GetIPs endpoint. Some IP blocks return
+ * no IPs from that endpoint (observed for certain customer assignments such as
+ * single-IP /32 blocks), which left the picker showing "No IPs available" with
+ * no usable options. When the API yields nothing we fall back to deriving the
+ * block's IPs locally from its CIDR description — the same expansion the admin
+ * "Block IPs" page uses — including the single-host case CidrToIpRange skips.
+ *
+ * @param object $apiObj        reliableSiteAPI instance (from rs_getAPIObj)
+ * @param int    $ipAddressId   The IP block id
+ * @param array  $ipAddressList The server's ipAddressList (from getServerDetails)
+ * @return array Flat list of IP address strings (may be empty)
+ */
+function rs_getBlockIps($apiObj, $ipAddressId, $ipAddressList = [])
+{
+    $ipAddressId = (int) $ipAddressId;
+    if ($ipAddressId <= 0) {
+        return [];
+    }
+
+    // 1. Primary source: the API GetIPs endpoint.
+    $resp = $apiObj->getReverseDNSIPs($ipAddressId);
+    if (!empty($resp['success']) && !empty($resp['data']) && is_array($resp['data'])) {
+        return array_values($resp['data']);
+    }
+
+    // 2. Fallback: derive the block's usable IPs locally from its CIDR.
+    foreach ($ipAddressList as $ipData) {
+        if ((int) $ipData['ipAddressId'] !== $ipAddressId) {
+            continue;
+        }
+
+        $cidr = isset($ipData['ipDescription']) ? trim($ipData['ipDescription']) : '';
+        $gateway = isset($ipData['ipGateway']) ? trim($ipData['ipGateway']) : '';
+        if ($cidr === '') {
+            return [];
+        }
+
+        $ips = CidrToIpRange($cidr, $gateway);
+
+        // CidrToIpRange yields nothing for a single-host block (e.g. /32),
+        // so derive the host address directly in that case.
+        if (empty($ips)) {
+            $host = (strpos($cidr, '/') !== false) ? substr($cidr, 0, strpos($cidr, '/')) : $cidr;
+            if (filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)) {
+                $ips = [$host];
+            }
+        }
+
+        return $ips;
+    }
+
+    return [];
+}
+
 function rsgetTimeZoneList(){
     $timeZones = array(
         1 => [ "utc" => "UTC-12:00", "timezone" => "(UTC-12:00) International Date Line West"],
