@@ -4787,4 +4787,212 @@ EOF
         }
     }
 
+    /**
+     * Brian AI web-chat tab. Renders a self-contained chat UI that proxies each
+     * message through the module's own `action=brianchat` endpoint (so the API
+     * key stays server-side). Conversation state lives server-side keyed by
+     * sessionId; the browser only echoes sessionId/assignmentId back each turn.
+     */
+    public function brianai($vars)
+    {
+        $modulelink = $vars['modulelink'];
+
+        // Surface a clear warning if the reseller API key hasn't been configured.
+        $keyErrors = rs_getBrianAPIObj()->getErrors();
+        $keyConfigured = empty($keyErrors);
+
+        ?>
+        <?php echo rs_adminNavTabs($modulelink, 'brianai'); ?>
+
+        <h2><i class="fa fa-magic"></i> Brian AI</h2>
+        <p class="text-muted">Ask Brian — the ReliableSite sales engineer — about products, sizing and recommendations. Conversations are private to your reseller account.</p>
+
+        <?php if (!$keyConfigured): ?>
+            <div class="alert alert-danger">
+                <i class="fa fa-exclamation-triangle"></i>
+                <?php echo htmlspecialchars(implode(' ', $keyErrors)); ?>
+                Set your API Key under this module's configuration to use Brian AI.
+            </div>
+        <?php endif; ?>
+
+        <style>
+            #rsBrianChat { width: 100%; }
+            #rsBrianMessages {
+                border: 1px solid #ddd; border-radius: 6px; background: #f7f7f9;
+                height: 460px; overflow-y: auto; padding: 15px; margin-bottom: 12px;
+            }
+            #rsBrianMessages .rs-row { display: flex; margin-bottom: 12px; }
+            #rsBrianMessages .rs-row.rs-user { justify-content: flex-end; }
+            #rsBrianMessages .rs-bubble {
+                max-width: 78%; padding: 9px 13px; border-radius: 14px;
+                line-height: 1.45; word-wrap: break-word; white-space: normal;
+                box-shadow: 0 1px 1px rgba(0,0,0,.06);
+            }
+            #rsBrianMessages .rs-bot .rs-bubble { background: #fff; border: 1px solid #e3e3e3; border-bottom-left-radius: 4px; }
+            #rsBrianMessages .rs-user .rs-bubble { background: #4a90d9; color: #fff; border-bottom-right-radius: 4px; }
+            #rsBrianMessages .rs-bot .rs-bubble a { color: #2a6496; }
+            #rsBrianMessages .rs-user .rs-bubble a { color: #fff; text-decoration: underline; }
+            #rsBrianMessages .rs-error .rs-bubble { background: #f2dede; border: 1px solid #ebccd1; color: #a94442; }
+            #rsBrianMessages .rs-meta { font-size: 11px; color: #999; margin: 0 6px 3px; }
+            #rsBrianMessages .rs-typing .rs-bubble { display: inline-flex; align-items: center; gap: 5px; }
+            #rsBrianMessages .rs-typing .rs-bubble span {
+                display: inline-block; width: 7px; height: 7px; border-radius: 50%;
+                background: #999; animation: rsBlink 1.2s infinite;
+            }
+            #rsBrianMessages .rs-typing .rs-bubble span:nth-child(2) { animation-delay: .2s; }
+            #rsBrianMessages .rs-typing .rs-bubble span:nth-child(3) { animation-delay: .4s; }
+            @keyframes rsBlink { 0%, 80%, 100% { opacity: .25; transform: translateY(0); } 40% { opacity: 1; transform: translateY(-2px); } }
+            #rsBrianForm { display: flex; gap: 8px; align-items: flex-end; }
+            #rsBrianInput { flex: 1; resize: vertical; min-height: 46px; max-height: 160px; }
+            #rsBrianFoot { display: flex; justify-content: space-between; align-items: center; margin-top: 6px; }
+            #rsBrianCount { font-size: 11px; color: #999; }
+        </style>
+
+        <div id="rsBrianChat">
+            <div id="rsBrianMessages">
+                <div class="rs-row rs-bot">
+                    <div>
+                        <div class="rs-meta">Brian</div>
+                        <div class="rs-bubble">Hi! I'm Brian, your ReliableSite sales engineer. Tell me about your workload or what you're trying to build and I'll recommend the right hardware.</div>
+                    </div>
+                </div>
+            </div>
+
+            <form id="rsBrianForm" autocomplete="off">
+                <textarea id="rsBrianInput" class="form-control" rows="2" maxlength="2000"
+                    placeholder="Ask Brian anything… (Enter to send, Shift+Enter for a new line)"<?php echo $keyConfigured ? '' : ' disabled'; ?>></textarea>
+                <button type="submit" id="rsBrianSend" class="btn btn-primary"<?php echo $keyConfigured ? '' : ' disabled'; ?>>
+                    <i class="fa fa-paper-plane"></i> Send
+                </button>
+            </form>
+            <div id="rsBrianFoot">
+                <button type="button" id="rsBrianNew" class="btn btn-default btn-sm"><i class="fa fa-refresh"></i> New chat</button>
+                <span id="rsBrianCount">0 / 2000</span>
+            </div>
+        </div>
+
+        <script>
+        jQuery(function ($) {
+            var modulelink = "<?php echo $modulelink; ?>";
+            var $messages = $('#rsBrianMessages');
+            var $input = $('#rsBrianInput');
+            var $send = $('#rsBrianSend');
+            var sessionId = '';
+            var busy = false;
+
+            try { sessionId = sessionStorage.getItem('rs_brian_session') || ''; } catch (e) {}
+
+            function getAssignmentId() {
+                try { return localStorage.getItem('rs_brian_assignment') || ''; } catch (e) { return ''; }
+            }
+            function persist(newSession, newAssignment) {
+                sessionId = newSession || sessionId;
+                try {
+                    if (sessionId) sessionStorage.setItem('rs_brian_session', sessionId);
+                    if (newAssignment) localStorage.setItem('rs_brian_assignment', newAssignment);
+                } catch (e) {}
+            }
+
+            function escapeHtml(s) {
+                return String(s)
+                    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+                    .replace(/"/g, '&quot;').replace(/'/g, '&#039;');
+            }
+            // Escape first, then apply minimal, safe markdown (links, bold, newlines).
+            function renderReply(raw) {
+                var s = escapeHtml(raw);
+                s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, function (m, label, url) {
+                    return '<a href="' + url + '" target="_blank" rel="noopener noreferrer">' + label + '</a>';
+                });
+                s = s.replace(/(^|[^"'>])(https?:\/\/[^\s<]+)/g, function (m, pre, url) {
+                    return pre + '<a href="' + url + '" target="_blank" rel="noopener noreferrer">' + url + '</a>';
+                });
+                s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+                s = s.replace(/\n/g, '<br>');
+                return s;
+            }
+
+            function scrollDown() { $messages.scrollTop($messages[0].scrollHeight); }
+
+            function addBubble(role, html, meta) {
+                var cls = role === 'user' ? 'rs-user' : (role === 'error' ? 'rs-bot rs-error' : 'rs-bot');
+                var metaHtml = meta ? '<div class="rs-meta">' + escapeHtml(meta) + '</div>' : '';
+                var $row = $('<div class="rs-row ' + cls + '"><div>' + metaHtml + '<div class="rs-bubble"></div></div></div>');
+                $row.find('.rs-bubble').html(html);
+                $messages.append($row);
+                scrollDown();
+                return $row;
+            }
+
+            function addTyping() {
+                var $row = $('<div class="rs-row rs-bot rs-typing"><div><div class="rs-meta">Brian</div><div class="rs-bubble"><span></span><span></span><span></span></div></div></div>');
+                $messages.append($row);
+                scrollDown();
+                return $row;
+            }
+
+            function setBusy(state) {
+                busy = state;
+                $send.prop('disabled', state);
+                $send.html(state
+                    ? '<i class="fa fa-spinner fa-spin"></i> Sending'
+                    : '<i class="fa fa-paper-plane"></i> Send');
+            }
+
+            function send() {
+                if (busy) return;
+                var message = $.trim($input.val());
+                if (!message) return;
+
+                addBubble('user', escapeHtml(message), 'You');
+                $input.val('');
+                $('#rsBrianCount').text('0 / 2000');
+                setBusy(true);
+                var $typing = addTyping();
+
+                $.ajax({
+                    url: modulelink + '&action=brianchat',
+                    method: 'post',
+                    dataType: 'json',
+                    data: { message: message, sessionId: sessionId, assignmentId: getAssignmentId() }
+                }).done(function (res) {
+                    $typing.remove();
+                    if (res && res.success) {
+                        persist(res.sessionId, res.assignmentId);
+                        addBubble('bot', renderReply(res.response || ''), 'Brian');
+                    } else {
+                        var err = (res && res.errors && res.errors.length) ? res.errors.join(' ') : 'Something went wrong. Please try again.';
+                        addBubble('error', escapeHtml(err), 'Brian');
+                    }
+                }).fail(function () {
+                    $typing.remove();
+                    addBubble('error', 'The request failed. Please try again.', 'Brian');
+                }).always(function () {
+                    setBusy(false);
+                    $input.focus();
+                });
+            }
+
+            $('#rsBrianForm').on('submit', function (e) { e.preventDefault(); send(); });
+
+            $input.on('keydown', function (e) {
+                if (e.which === 13 && !e.shiftKey) { e.preventDefault(); send(); }
+            });
+            $input.on('input', function () {
+                $('#rsBrianCount').text(($input.val().length) + ' / 2000');
+            });
+
+            $('#rsBrianNew').on('click', function () {
+                sessionId = '';
+                try { sessionStorage.removeItem('rs_brian_session'); } catch (e) {}
+                $messages.find('.rs-row').not(':first').remove();
+                $input.focus();
+            });
+
+            $input.focus();
+        });
+        </script>
+        <?php
+    }
+
 }

@@ -4,6 +4,7 @@ use WHMCS\Database\Capsule;
 
 require_once __DIR__ . '/reliableSiteAPI.php';
 require_once __DIR__ . '/OrderAPI.php';
+require_once __DIR__ . '/BrianAPI.php';
 require_once __DIR__ . '/Inventory_API.php';
 require_once __DIR__. '/Inventory_Sync_Product.php';
 
@@ -38,6 +39,17 @@ function rs_getAPIObj(){
  */
 function rs_getOrderAPIObj(){
     return new OrderAPI();
+}
+
+/**
+ * Build a Brian AI web-chat client. Reuses the reseller API key (GUID) from the
+ * module config and sends it via the x-api-key header (no JWT exchange). Any
+ * setup problems are exposed via $obj->getErrors().
+ *
+ * @return BrianAPI
+ */
+function rs_getBrianAPIObj(){
+    return new BrianAPI();
 }
 
 /**
@@ -1185,6 +1197,7 @@ function rs_adminNavTabs($modulelink, $currentAction)
         'nullroutes' => ['label' => 'Null Routes', 'icon' => 'fa-ban'],
         'ddoshistory' => ['label' => 'DDoS History', 'icon' => 'fa-shield'],
         'products' => ['label' => 'Products / Settings', 'icon' => 'fa-cube'],
+        'brianai' => ['label' => 'Brian AI', 'icon' => 'fa-magic'],
     ];
 
     $html = '<ul class="nav nav-tabs admin-tabs" style="margin-bottom:15px;">';

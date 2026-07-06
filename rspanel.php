@@ -409,11 +409,45 @@ function rspanel_output($vars)
     else if($action == 'getresellerpromos'){
         rspanel_get_reseller_promos();
     }
+    else if($action == 'brianchat'){
+        rspanel_brian_chat();
+    }
     else{
         $dispatcher = new AdminDispatcher();
         $response = $dispatcher->dispatch($action, $vars);
         echo $response;
     }
+}
+
+/**
+ * JSON proxy for the Brian AI web chat. Keeps the reseller API key server-side:
+ * the browser posts {message, sessionId, assignmentId} here, and this forwards to
+ * the Brian endpoint via BrianAPI, echoing back the normalized reply.
+ */
+function rspanel_brian_chat()
+{
+    header('Content-Type: application/json');
+
+    $message = isset($_POST['message']) ? trim($_POST['message']) : '';
+    $sessionId = isset($_POST['sessionId']) ? trim($_POST['sessionId']) : '';
+    $assignmentId = isset($_POST['assignmentId']) ? trim($_POST['assignmentId']) : '';
+
+    if ($message === '') {
+        echo json_encode(['success' => false, 'errors' => ['Please enter a message.']]);
+        exit();
+    }
+    if (mb_strlen($message) > 2000) {
+        echo json_encode(['success' => false, 'errors' => ['Message must be 2000 characters or fewer.']]);
+        exit();
+    }
+
+    $clientIp = isset($_SERVER['REMOTE_ADDR']) ? $_SERVER['REMOTE_ADDR'] : '';
+
+    $api = rs_getBrianAPIObj();
+    $result = $api->sendMessage($message, $sessionId, $assignmentId, $clientIp);
+
+    echo json_encode($result);
+    exit();
 }
 
 function rspanel_add_customer(){
