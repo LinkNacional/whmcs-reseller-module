@@ -127,6 +127,16 @@
 
         $.ajax({ url: tabUrl(tab, params), method: 'get', dataType: 'html' })
             .done(function (html) {
+                // #rsTabContent is a persistent element — only its innerHTML is
+                // swapped between tabs. Each RS.tabInit[tab]() binds its handlers
+                // as *delegated* events on this container, so re-initialising a
+                // tab (revisiting it, or changing the rDNS IP block, which reloads
+                // the tab) would stack another copy of every handler. A single
+                // form submit would then fire N duplicate AJAX POSTs at once,
+                // hammering the API and tripping its rate limit (error 1015).
+                // Strip any previously-bound delegated handlers before wiring the
+                // fresh content so exactly one set is ever active.
+                $content.off();
                 $content.html(html);
                 if (RS.tabInit[tab]) { RS.tabInit[tab]($content); }
             })
