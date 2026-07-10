@@ -53,6 +53,68 @@ function rs_getBrianAPIObj(){
 }
 
 /**
+ * Resolve the WHMCS installation host for embedding in a Brian session id.
+ * Prefers the configured System URL; falls back to the request host.
+ *
+ * @return string A sanitized host (e.g. "billing.example.com"), or "unknown".
+ */
+function rs_brian_session_host()
+{
+    global $CONFIG;
+
+    $url = (isset($CONFIG['SystemURL']) && !empty($CONFIG['SystemURL'])) ? $CONFIG['SystemURL'] : '';
+
+    $host = '';
+    if (!empty($url)) {
+        $parsed = parse_url($url);
+        $host = !empty($parsed['host']) ? $parsed['host'] : $url;
+    }
+    if (empty($host) && !empty($_SERVER['HTTP_HOST'])) {
+        $host = $_SERVER['HTTP_HOST'];
+    }
+
+    $host = strtolower($host);
+    $host = preg_replace('/:\d+$/', '', $host); // drop any :port
+    $host = preg_replace('/[^a-z0-9.\-]/', '', $host);
+    $host = trim($host, '.-');
+
+    return $host !== '' ? $host : 'unknown';
+}
+
+/**
+ * Build a structured, self-describing Brian web-chat session id so the API
+ * dashboard can see where each conversation originated. Shape:
+ *
+ *     web-res-whmcs-{area}-{uid}-{host}
+ *
+ *     web    = web-chat channel
+ *     res    = reseller module (vs. other integrations)
+ *     whmcs  = platform (distinguishes from blesta, etc.)
+ *     area   = admin | client (source surface within the platform)
+ *     uid    = hyphen-free unique token (keeps each conversation distinct and,
+ *              sitting at a fixed position, lets the host be parsed unambiguously)
+ *     host   = the reseller's WHMCS install host (the "URL")
+ *
+ * @param string $area Source surface, e.g. 'admin' or 'client'.
+ * @return string
+ */
+function rs_brian_generate_session_id($area = 'admin')
+{
+    $area = preg_replace('/[^a-z0-9]/', '', strtolower($area));
+    if ($area === '') {
+        $area = 'admin';
+    }
+
+    try {
+        $uid = bin2hex(random_bytes(6)); // 12 hex chars, no hyphens
+    } catch (Exception $e) {
+        $uid = substr(md5(uniqid('', true)), 0, 12);
+    }
+
+    return 'web-res-whmcs-' . $area . '-' . $uid . '-' . rs_brian_session_host();
+}
+
+/**
  * Resolve the operating system a customer selected at order time for a given
  * ReliableSite server, by reading the synced "Operating System" config option
  * selection. Returns the human-readable OS label, or null when the server is

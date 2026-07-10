@@ -31,7 +31,7 @@ function rspanel_config()
         'description' => 'Reseller module to manage ReliableSite dedicated servers.',
         'author' => 'ReliableSite.Net LLC',
         'language' => 'english',
-        'version' => '6.3',
+        'version' => '6.4',
         'fields' => [
             'apiKey' => [
                 'FriendlyName' => 'API Key',
@@ -439,6 +439,14 @@ function rspanel_brian_chat()
     if (mb_strlen($message) > 2000) {
         echo json_encode(['success' => false, 'errors' => ['Message must be 2000 characters or fewer.']]);
         exit();
+    }
+
+    // On the first turn (no session yet) mint our own structured session id that
+    // encodes the source (WHMCS admin) and installation URL, so the Brian
+    // dashboard can see where the conversation came from. Subsequent turns echo
+    // this id straight back to preserve conversation history.
+    if ($sessionId === '') {
+        $sessionId = rs_brian_generate_session_id('admin');
     }
 
     $clientIp = isset($_SERVER['REMOTE_ADDR']) ? $_SERVER['REMOTE_ADDR'] : '';
