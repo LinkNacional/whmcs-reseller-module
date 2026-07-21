@@ -269,9 +269,9 @@ class reliableSiteAPI{
         return $response;
     }
 
-    public function GetPartitioningSchemes($operatingSystemId){
+    public function GetPartitioningSchemes($serverId, $operatingSystemId){
 
-        $response = $this->callAPI('Server/'.$operatingSystemId.'/GetCompatiblePartitioningSchemes');
+        $response = $this->callAPI('Server/'.$serverId.'/'.$operatingSystemId.'/GetCompatiblePartitioningSchemes');
 
         return $response;
     }

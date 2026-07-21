@@ -1277,8 +1277,12 @@ function rspanel_getpartitioningschemes($vars){
         $errors = [];
         $partitionSchemes = [];
 
+        $rsServerId = isset($vars['rsid']) ? $vars['rsid'] : 0;
         $operatingSystemId = isset($_POST['operatingSystemId']) ? $_POST['operatingSystemId'] : '';
 
+        if(empty($rsServerId)){
+            $errors[] = "Server Id is required";
+        }
 
         if(empty($operatingSystemId)){
             $errors[] = "Operating System is required";
@@ -1287,7 +1291,7 @@ function rspanel_getpartitioningschemes($vars){
         if(empty($errors)){
 
             $rsAPIObj = rs_getAPIObj();
-            $partitioningSchemeResp = $rsAPIObj->GetPartitioningSchemes($operatingSystemId);
+            $partitioningSchemeResp = $rsAPIObj->GetPartitioningSchemes($rsServerId, $operatingSystemId);
 
             if($partitioningSchemeResp['success'] == true){
                 $success = true;
