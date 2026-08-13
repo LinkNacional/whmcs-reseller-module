@@ -148,19 +148,24 @@ function rs_getOrderedOS($rsServerId)
             return null;
         }
 
-        // Product -> OS config option id
-        $osGroup = Capsule::table('mod_reliablesite_sync_addongroups')
+        // Product -> OS config option id. Several inventory groups carry an OS selection
+        // (577 legacy, 651/655 current) and the feed assigns whichever one fits the product,
+        // so match on all of them rather than assuming the legacy group.
+        $osConfigOptionIds = Capsule::table('mod_reliablesite_sync_addongroups')
             ->where('whmcs_product_id', $hosting->packageid)
-            ->where('addon_group_id', Inventory_API::OS_GROUP_ID)
-            ->first(['configoption_id']);
-        if (!$osGroup || empty($osGroup->configoption_id)) {
+            ->whereIn('addon_group_id', Inventory_API::OS_GROUP_IDS)
+            ->pluck('configoption_id')->toArray();
+        if (empty($osConfigOptionIds)) {
             return null;
         }
 
-        // Service's selected sub-option for that config option
+        // Service's selected sub-option for that config option. A product can briefly carry
+        // more than one OS group while an old one is retained for existing services, so take
+        // the group this service actually has a selection under.
         $selection = Capsule::table('tblhostingconfigoptions')
             ->where('relid', $hostingId)
-            ->where('configid', $osGroup->configoption_id)
+            ->whereIn('configid', $osConfigOptionIds)
+            ->where('optionid', '>', 0)
             ->first(['optionid']);
         if (!$selection || empty($selection->optionid)) {
             return null;

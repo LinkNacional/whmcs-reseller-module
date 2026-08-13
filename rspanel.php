@@ -31,7 +31,7 @@ function rspanel_config()
         'description' => 'Reseller module to manage ReliableSite dedicated servers.',
         'author' => 'ReliableSite.Net LLC',
         'language' => 'english',
-        'version' => '6.5',
+        'version' => '6.6',
         'fields' => [
             'apiKey' => [
                 'FriendlyName' => 'API Key',

@@ -326,16 +326,32 @@ class Inventory_Sync_Product{
             $existingAddonGroups[$data->addon_group_id] = $data->configoption_id;
         }
 
-        // Load all existing addon sub-option mappings for this product once
+        // Load all existing addon sub-option mappings for this product once. Each row carries
+        // the sub-option's current parent config option so that an upstream group re-assignment
+        // can be detected below.
         $addonData = Capsule::table('mod_reliablesite_sync_addons')
-            ->where('whmcs_product_id', $whmcsProductId)
-            ->get();
+            ->leftJoin(
+                'tblproductconfigoptionssub',
+                'tblproductconfigoptionssub.id', '=', 'mod_reliablesite_sync_addons.configoptionsub_id'
+            )
+            ->where('mod_reliablesite_sync_addons.whmcs_product_id', $whmcsProductId)
+            ->get([
+                'mod_reliablesite_sync_addons.inventory_addon_id',
+                'mod_reliablesite_sync_addons.configoptionsub_id',
+                'tblproductconfigoptionssub.configid',
+            ]);
         $this->dbQueriesCount++;
 
         $existingAddons = [];
         foreach($addonData as $data){
-            $existingAddons[$data->inventory_addon_id] = $data->configoptionsub_id;
+            $existingAddons[$data->inventory_addon_id] = [
+                'sub_id'   => $data->configoptionsub_id,
+                'configid' => $data->configid,
+            ];
         }
+
+        // Count of options left in place because a service still has them selected.
+        $keptInUse = 0;
 
         foreach ($applicableGroupIds as $groupId) {
             $group = $optionsData[(string)$groupId];
@@ -353,17 +369,60 @@ class Inventory_Sync_Product{
                 return ($a['sort_order'] ?? 0) <=> ($b['sort_order'] ?? 0);
             });
 
+            $currentSubIds = [];
+
             foreach ($options as $addon) {
                 $addonId = $addon['addon_id'];
+                $existing = isset($existingAddons[$addonId]) ? $existingAddons[$addonId] : null;
 
-                if (!isset($existingAddons[$addonId])) {
-                    $this->createCOsub($addon, $configOptionId, $whmcsProductId, $currencyIdsWithBaseRates, $config_profit_margin, $config_margin_type);
+                // Re-create when the option is new, when its sub-option row has gone missing,
+                // or when the feed moved it into a group other than the one it was synced
+                // under. Without the last case the option keeps being updated in its old
+                // group and the group it now belongs to is left with nothing in it.
+                if ($existing === null || $existing['configid'] === null || (int) $existing['configid'] !== (int) $configOptionId) {
+
+                    if ($existing !== null) {
+                        $kept = $this->removeSubOptions([$existing['sub_id']], $whmcsProductId);
+
+                        if (!empty($kept)) {
+                            // A service still holds this selection under its old group. Leave
+                            // both the option and its mapping alone rather than orphaning the
+                            // customer's stored configuration; it moves once that service ends.
+                            $keptInUse++;
+                            continue;
+                        }
+                    }
+
+                    $currentSubIds[] = $this->createCOsub($addon, $configOptionId, $whmcsProductId, $currencyIdsWithBaseRates, $config_profit_margin, $config_margin_type);
                 }
                 else {
-                    $configOptionSubId = $existingAddons[$addonId];
-                    $this->updateConfigOptionSub($configOptionSubId, $addon, $currencyIdsWithBaseRates, $config_profit_margin, $config_margin_type);
+                    $this->updateConfigOptionSub($existing['sub_id'], $addon, $currencyIdsWithBaseRates, $config_profit_margin, $config_margin_type);
+                    $currentSubIds[] = $existing['sub_id'];
                 }
 
+            }
+
+            // Drop synced sub-options the feed no longer lists under this group. Without this
+            // they stay orderable forever at whatever price they were last synced at, because
+            // only whole groups were ever cleaned up. Options added by hand in WHMCS are not
+            // tracked here and are deliberately left alone.
+            $trackedSubIds = [];
+            foreach ($existingAddons as $mapped) {
+                if ($mapped['configid'] !== null && (int) $mapped['configid'] === (int) $configOptionId) {
+                    $trackedSubIds[] = $mapped['sub_id'];
+                }
+            }
+
+            $staleSubIds = array_diff($trackedSubIds, $currentSubIds);
+
+            if (!empty($staleSubIds)) {
+                $kept = $this->removeSubOptions($staleSubIds, $whmcsProductId);
+                $keptInUse += count($kept);
+                $removed = count($staleSubIds) - count($kept);
+
+                if ($removed > 0) {
+                    $this->addLog('Removed ' . $removed . ' stale sub option(s) from config option #' . $configOptionId . ' (' . $group['description'] . ')');
+                }
             }
         }
 
@@ -379,26 +438,15 @@ class Inventory_Sync_Product{
                 ->pluck('id')->toArray();
             $this->dbQueriesCount++;
 
-            if (!empty($subOptionIds)) {
-                // Delete pricing rows for all sub-options
-                Capsule::table('tblpricing')
-                    ->where('type', 'configoptions')
-                    ->whereIn('relid', $subOptionIds)
-                    ->delete();
-                $this->dbQueriesCount++;
+            $kept = $this->removeSubOptions($subOptionIds, $whmcsProductId);
 
-                // Delete sub-options from WHMCS
-                Capsule::table('tblproductconfigoptionssub')
-                    ->where('configid', $staleConfigOptionId)
-                    ->delete();
-                $this->dbQueriesCount++;
-
-                // Delete sub-option tracking rows
-                Capsule::table('mod_reliablesite_sync_addons')
-                    ->where('whmcs_product_id', $whmcsProductId)
-                    ->whereIn('configoptionsub_id', $subOptionIds)
-                    ->delete();
-                $this->dbQueriesCount++;
+            if (!empty($kept)) {
+                // Existing services still reference options in this group. Keep the config
+                // option and its mapping so their stored configuration keeps resolving —
+                // the group is retried on every sync and goes away once nothing uses it.
+                $keptInUse += count($kept);
+                $this->addLog('Kept config option group #' . $staleGroupId . ' (option #' . $staleConfigOptionId . ') on product #' . $whmcsProductId . '; ' . count($kept) . ' option(s) still selected by existing services');
+                continue;
             }
 
             // Delete the config option itself
@@ -416,6 +464,63 @@ class Inventory_Sync_Product{
 
             $this->addLog('Removed stale config option group #' . $staleGroupId . ' (option #' . $staleConfigOptionId . ') from product #' . $whmcsProductId);
         }
+
+        if ($keptInUse > 0) {
+            $this->addLog('Product #' . $whmcsProductId . ': kept ' . $keptInUse . ' option(s) that no longer apply because existing services still have them selected.');
+        }
+    }
+
+    /**
+     * Delete config sub-options along with their pricing and tracking rows.
+     *
+     * Sub-options that a service has already selected are skipped — removing one would
+     * orphan the customer's stored configuration and break the Order API mapping that
+     * rs_buildCreateOrderRequest() builds from these same tables.
+     *
+     * @param array $subIds          Sub-option ids to remove
+     * @param int   $whmcsProductId  Product the mappings belong to
+     * @return array The sub-option ids that were kept because they are still in use
+     */
+    private function removeSubOptions(array $subIds, $whmcsProductId) {
+
+        $subIds = array_values(array_unique(array_map('intval', $subIds)));
+
+        if (empty($subIds)) {
+            return [];
+        }
+
+        $inUse = Capsule::table('tblhostingconfigoptions')
+            ->whereIn('optionid', $subIds)
+            ->distinct()
+            ->pluck('optionid')->toArray();
+        $this->dbQueriesCount++;
+
+        $inUse = array_map('intval', $inUse);
+        $removable = array_values(array_diff($subIds, $inUse));
+
+        if (!empty($removable)) {
+            // Delete pricing rows for the sub-options
+            Capsule::table('tblpricing')
+                ->where('type', 'configoptions')
+                ->whereIn('relid', $removable)
+                ->delete();
+            $this->dbQueriesCount++;
+
+            // Delete sub-options from WHMCS
+            Capsule::table('tblproductconfigoptionssub')
+                ->whereIn('id', $removable)
+                ->delete();
+            $this->dbQueriesCount++;
+
+            // Delete sub-option tracking rows
+            Capsule::table('mod_reliablesite_sync_addons')
+                ->where('whmcs_product_id', $whmcsProductId)
+                ->whereIn('configoptionsub_id', $removable)
+                ->delete();
+            $this->dbQueriesCount++;
+        }
+
+        return $inUse;
     }
 
     protected function updateConfigOption($id, $group, $config_style){
