@@ -4797,9 +4797,13 @@ EOF
     {
         $modulelink = $vars['modulelink'];
 
-        // Surface a clear warning if the reseller API key hasn't been configured.
-        $keyErrors = rs_getBrianAPIObj()->getErrors();
+        // Surface a clear warning if the reseller API key hasn't been configured, plus any
+        // non-blocking problems (malformed key, ignored base URL) that would otherwise only
+        // show up as an opaque 401/404 at request time.
+        $brianClient = rs_getBrianAPIObj();
+        $keyErrors = $brianClient->getErrors();
         $keyConfigured = empty($keyErrors);
+        $keyWarnings = $brianClient->getWarnings();
 
         ?>
         <?php echo rs_adminNavTabs($modulelink, 'brianai'); ?>
@@ -4814,6 +4818,193 @@ EOF
                 Set your API Key under this module's configuration to use Brian AI.
             </div>
         <?php endif; ?>
+
+        <?php foreach ($keyWarnings as $keyWarning): ?>
+            <div class="alert alert-warning">
+                <i class="fa fa-exclamation-triangle"></i> <?php echo htmlspecialchars($keyWarning); ?>
+            </div>
+        <?php endforeach; ?>
+
+        <?php
+        $chat = rs_brian_chat_settings();
+        $billingBaseUrl = rs_brian_chat_billing_base_url();
+        $chatEndpoint = ($billingBaseUrl !== '' ? $billingBaseUrl : '<your-whmcs-url>') . '/index.php?m=rspanel&action=chat';
+        $systemUrlSecure = (stripos($billingBaseUrl, 'https://') === 0);
+        $currencies = array();
+        try {
+            $currencies = Capsule::table('tblcurrencies')->orderBy('code')->get();
+        } catch (\Exception $e) {
+            $currencies = array();
+        }
+        ?>
+
+        <div class="panel panel-default" style="margin-bottom:20px;">
+            <div class="panel-heading" style="cursor:pointer;" id="rsChatToggle">
+                <strong><i class="fa fa-comments-o"></i> Customer-Facing Sales Assistant</strong>
+                <span class="label label-<?php echo $chat['enabled'] ? 'success' : 'default'; ?>" style="margin-left:8px;">
+                    <?php echo $chat['enabled'] ? 'Enabled' : 'Disabled'; ?>
+                </span>
+                <span class="pull-right"><i class="fa fa-chevron-down" id="rsChatChevron"></i></span>
+            </div>
+            <div class="panel-body" id="rsChatPanel" style="display:<?php echo $chat['enabled'] ? 'block' : 'none'; ?>;">
+                <p class="text-muted">
+                    Publishes a branded AI sales assistant your own website can call. Visitors chat on your site;
+                    the assistant answers as your company, quotes your WHMCS prices and links straight into your cart.
+                    It can only recommend products that are synced and in stock in this WHMCS install.
+                </p>
+
+                <?php if (!$systemUrlSecure): ?>
+                    <div class="alert alert-warning">
+                        <i class="fa fa-exclamation-triangle"></i>
+                        Your WHMCS System URL is not a public <code>https://</code> address. The assistant reads your
+                        catalog over the public internet, so replies would come back with no prices and no purchase
+                        links. Fix the System URL under <em>Setup &rarr; General Settings</em> first.
+                    </div>
+                <?php endif; ?>
+
+                <form id="rsChatSettings" method="POST" action="<?php echo $modulelink ?>&action=savebrianchatsetting">
+                    <div class="row">
+                        <div class="col-md-6">
+                            <div class="form-group">
+                                <label>
+                                    <input type="checkbox" name="chat_enabled" value="1" <?php echo $chat['enabled'] ? 'checked' : ''; ?>>
+                                    Enable the sales assistant endpoint
+                                </label>
+                            </div>
+
+                            <div class="form-group">
+                                <label for="rsChatAgentName">Assistant name</label>
+                                <input type="text" class="form-control" id="rsChatAgentName" name="chat_agent_name"
+                                       maxlength="50" value="<?php echo htmlspecialchars($chat['agent_name']); ?>">
+                                <span class="help-block">The name the assistant introduces itself with on your site.</span>
+                            </div>
+
+                            <div class="form-group">
+                                <label for="rsChatCompanyName">Company name</label>
+                                <input type="text" class="form-control" id="rsChatCompanyName" name="chat_company_name"
+                                       maxlength="100" value="<?php echo htmlspecialchars($chat['company_name']); ?>">
+                                <span class="help-block">The brand the assistant sells as. Defaults to your WHMCS company name.</span>
+                            </div>
+
+                            <div class="form-group">
+                                <label for="rsChatCurrency">Quote prices in</label>
+                                <select class="form-control" id="rsChatCurrency" name="chat_currency">
+                                    <option value="">Store default currency</option>
+                                    <?php foreach ($currencies as $currency): ?>
+                                        <option value="<?php echo htmlspecialchars($currency->code); ?>"
+                                            <?php echo ($chat['currency'] === $currency->code) ? 'selected' : ''; ?>>
+                                            <?php echo htmlspecialchars($currency->code); ?>
+                                        </option>
+                                    <?php endforeach; ?>
+                                </select>
+                            </div>
+                        </div>
+
+                        <div class="col-md-6">
+                            <div class="form-group">
+                                <label for="rsChatOrigins">Allowed websites</label>
+                                <textarea class="form-control" id="rsChatOrigins" name="chat_allowed_origins" rows="4"
+                                          placeholder="https://www.example.com&#10;*.example.com"><?php echo htmlspecialchars(implode("\n", $chat['allowed_origins'])); ?></textarea>
+                                <span class="help-block">
+                                    One website per line. Browsers on any other site are refused.
+                                    <code>*.example.com</code> covers every subdomain. This WHMCS install is always allowed.
+                                </span>
+                            </div>
+
+                            <div class="row">
+                                <div class="col-md-6">
+                                    <div class="form-group">
+                                        <label for="rsChatRateLimit">Messages per visitor</label>
+                                        <input type="number" class="form-control" id="rsChatRateLimit" name="chat_rate_limit"
+                                               min="1" max="1000" value="<?php echo (int) $chat['rate_limit']; ?>">
+                                    </div>
+                                </div>
+                                <div class="col-md-6">
+                                    <div class="form-group">
+                                        <label for="rsChatRateWindow">Per (seconds)</label>
+                                        <input type="number" class="form-control" id="rsChatRateWindow" name="chat_rate_window"
+                                               min="60" max="86400" value="<?php echo (int) $chat['rate_window']; ?>">
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="form-group">
+                                <label for="rsChatDailyCap">Daily message cap for this store</label>
+                                <input type="number" class="form-control" id="rsChatDailyCap" name="chat_daily_cap"
+                                       min="0" max="100000" value="<?php echo (int) $chat['daily_cap']; ?>">
+                                <span class="help-block">Total messages accepted per 24 hours. 0 means no cap.</span>
+                            </div>
+
+                            <div class="form-group">
+                                <label>
+                                    <input type="checkbox" name="chat_trust_proxy" value="1" <?php echo $chat['trust_proxy'] ? 'checked' : ''; ?>>
+                                    This WHMCS install sits behind Cloudflare or a reverse proxy
+                                </label>
+                                <span class="help-block">
+                                    Reads the visitor IP from forwarded headers so rate limits apply per visitor
+                                    rather than per proxy. Leave off if WHMCS is reached directly.
+                                </span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="form-group">
+                        <label>Your endpoint</label>
+                        <input type="text" class="form-control" readonly onclick="this.select();"
+                               value="POST <?php echo htmlspecialchars($chatEndpoint); ?>">
+                        <span class="help-block">
+                            Send <code>{"message": "...", "sessionId": "...", "assignmentId": "..."}</code> as JSON and render
+                            <code>response</code> from the reply, echoing <code>sessionId</code> and <code>assignmentId</code>
+                            back on every following message to keep the conversation going. Your API key stays on this
+                            server and is never exposed to visitors.
+                        </span>
+                    </div>
+
+                    <div id="rsChatSettingsMsg"></div>
+
+                    <button type="submit" class="btn btn-primary">
+                        <i class="fa fa-save"></i> Save Settings
+                    </button>
+                </form>
+            </div>
+        </div>
+
+        <script>
+        jQuery(function ($) {
+            $('#rsChatToggle').on('click', function () {
+                $('#rsChatPanel').slideToggle(120);
+                $('#rsChatChevron').toggleClass('fa-chevron-down fa-chevron-up');
+            });
+
+            $('#rsChatSettings').on('submit', function (e) {
+                e.preventDefault();
+                var $form = $(this);
+                var $btn = $form.find('button[type=submit]');
+                var $msg = $('#rsChatSettingsMsg');
+
+                $btn.prop('disabled', true);
+                $msg.html('');
+
+                $.post($form.attr('action'), $form.serialize(), null, 'json')
+                    .done(function (res) {
+                        if (res && res.success) {
+                            $msg.html('<div class="alert alert-success">Settings saved.</div>');
+                        } else {
+                            var errors = (res && res.errors && res.errors.length) ? res.errors : ['Unable to save settings.'];
+                            var list = $('<ul/>');
+                            $.each(errors, function (i, err) { list.append($('<li/>').text(err)); });
+                            $msg.html($('<div class="alert alert-danger"/>').append(list));
+                        }
+                    })
+                    .fail(function () {
+                        $msg.html('<div class="alert alert-danger">Unable to save settings. Please try again.</div>');
+                    })
+                    .always(function () {
+                        $btn.prop('disabled', false);
+                    });
+            });
+        });
+        </script>
 
         <style>
             #rsBrianChat { width: 100%; }

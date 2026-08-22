@@ -115,6 +115,346 @@ function rs_brian_generate_session_id($area = 'admin')
 }
 
 /**
+ * Map an upstream Brian failure to the status the public chat endpoint should return.
+ *
+ * @param int $upstreamHttpCode The HTTP code Brian answered with (0 = never answered).
+ * @return int
+ */
+function rs_brian_chat_error_status($upstreamHttpCode)
+{
+    switch ((int) $upstreamHttpCode) {
+        case 0:   // network failure or timeout — nothing came back
+            return 504;
+        case 401: // bad/missing reseller key
+        case 403:
+        case 404: // channel not enabled for this reseller
+            return 503;
+        case 429:
+            return 429;
+        default:
+            return 502;
+    }
+}
+
+/**
+ * Brand-neutral, visitor-safe message for a chat failure. Deliberately says nothing
+ * about ReliableSite, the agent's real name, or what the reseller should reconfigure —
+ * these strings are rendered on the reseller's own storefront.
+ *
+ * @param int $status The status rs_brian_chat_error_status() chose.
+ * @return string
+ */
+function rs_brian_chat_visitor_error($status)
+{
+    switch ((int) $status) {
+        case 504:
+            return 'The assistant is taking longer than usual to reply. Please try again in a moment.';
+        case 503:
+            return 'The assistant is temporarily unavailable. Please try again later.';
+        case 429:
+            return 'The assistant is busy right now. Please try again shortly.';
+        default:
+            return 'Something went wrong while answering. Please try again.';
+    }
+}
+
+/**
+ * Settings for the white-label sales assistant (the public `action=chat` endpoint),
+ * with defaults applied. Stored in mod_reliablesite_settings under `chat_*` keys and
+ * edited on the admin Brian AI tab.
+ *
+ * @return array
+ */
+function rs_brian_chat_settings()
+{
+    global $CONFIG;
+
+    $agentName = trim((string) rsGetSettings('chat_agent_name'));
+    if ($agentName === '') {
+        $agentName = 'Alex';
+    }
+
+    // Default the storefront name to the WHMCS company name so the assistant is
+    // branded correctly even before the reseller edits anything.
+    $companyName = trim((string) rsGetSettings('chat_company_name'));
+    if ($companyName === '' && !empty($CONFIG['CompanyName'])) {
+        $companyName = trim((string) $CONFIG['CompanyName']);
+    }
+
+    $rateLimit = (int) rsGetSettings('chat_rate_limit');
+    $rateWindow = (int) rsGetSettings('chat_rate_window');
+    $dailyCap = (int) rsGetSettings('chat_daily_cap');
+
+    return [
+        'enabled'          => rsGetSettings('chat_enabled') === '1',
+        'agent_name'       => $agentName,
+        'company_name'     => $companyName,
+        'currency'         => trim((string) rsGetSettings('chat_currency')),
+        'allowed_origins'  => rs_brian_chat_parse_origins(rsGetSettings('chat_allowed_origins')),
+        'rate_limit'       => $rateLimit > 0 ? $rateLimit : 20,
+        'rate_window'      => $rateWindow > 0 ? $rateWindow : 600,
+        'daily_cap'        => $dailyCap > 0 ? $dailyCap : 0, // 0 = no install-wide cap
+        'trust_proxy'      => rsGetSettings('chat_trust_proxy') === '1',
+    ];
+}
+
+/**
+ * Build the `reseller` block the white-label endpoint requires.
+ *
+ * billingBaseUrl is taken from the WHMCS System URL rather than from the request, so
+ * a caller cannot point Brian at a third party's catalog. Currency falls back to the
+ * install's default currency code.
+ *
+ * @param array $settings Result of rs_brian_chat_settings().
+ * @return array
+ */
+function rs_brian_chat_reseller_block(array $settings)
+{
+    $block = [
+        'agentName'       => $settings['agent_name'],
+        'companyName'     => $settings['company_name'],
+        'billingPlatform' => 'whmcs',
+        'billingBaseUrl'  => rs_brian_chat_billing_base_url(),
+    ];
+
+    $currency = $settings['currency'] !== '' ? $settings['currency'] : rs_brian_chat_default_currency();
+    if ($currency !== '') {
+        $block['currency'] = $currency;
+    }
+
+    return $block;
+}
+
+/**
+ * The WHMCS System URL, normalized for use as billingBaseUrl (no trailing slash, no
+ * trailing /index.php). Returns '' when the System URL is unset.
+ *
+ * @return string
+ */
+function rs_brian_chat_billing_base_url()
+{
+    global $CONFIG;
+
+    $url = !empty($CONFIG['SystemURL']) ? trim((string) $CONFIG['SystemURL']) : '';
+    if ($url === '') {
+        return '';
+    }
+
+    $url = preg_replace('#/index\.php$#i', '', $url);
+
+    return rtrim($url, '/');
+}
+
+/**
+ * The install's default currency code (e.g. "USD"), or '' if none is set.
+ *
+ * @return string
+ */
+function rs_brian_chat_default_currency()
+{
+    try {
+        $code = Capsule::table('tblcurrencies')->where('default', 1)->value('code');
+        return $code ? trim((string) $code) : '';
+    } catch (Exception $e) {
+        return '';
+    }
+}
+
+/**
+ * Parse the configured origin allowlist into normalized "scheme://host[:port]" entries.
+ * Accepts one entry per line or comma separated, with or without a scheme, and allows a
+ * leading "*." wildcard for subdomains (e.g. "*.example.com").
+ *
+ * @param string $raw
+ * @return array
+ */
+function rs_brian_chat_parse_origins($raw)
+{
+    $origins = [];
+
+    foreach (preg_split('/[\r\n,]+/', (string) $raw) as $entry) {
+        $entry = trim(strtolower($entry));
+        if ($entry === '') {
+            continue;
+        }
+
+        // Bare hosts are assumed https — the endpoint is only advertised over TLS.
+        if (strpos($entry, '://') === false) {
+            $entry = 'https://' . $entry;
+        }
+
+        $parts = parse_url(rtrim($entry, '/'));
+        if (empty($parts['host']) || empty($parts['scheme'])) {
+            continue;
+        }
+
+        // Reject anything that isn't a hostname (or "*."-prefixed hostname) so typos
+        // are reported at save time instead of being stored as dead allowlist entries.
+        // A bare "*" fails this, so allow-all cannot be configured by accident.
+        if (!preg_match('/^(\*\.)?[a-z0-9]([a-z0-9\-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9\-]*[a-z0-9])?)*$/', $parts['host'])) {
+            continue;
+        }
+
+        $origin = $parts['scheme'] . '://' . $parts['host'];
+        if (!empty($parts['port'])) {
+            $origin .= ':' . (int) $parts['port'];
+        }
+
+        $origins[$origin] = true;
+    }
+
+    return array_keys($origins);
+}
+
+/**
+ * Decide whether a browser Origin header may use the chat endpoint.
+ *
+ * The install's own origin is always permitted so the assistant can be embedded on the
+ * WHMCS site itself without extra configuration. Matching is exact on scheme/host/port,
+ * except for "*." entries which also match one or more subdomain levels.
+ *
+ * @param string $origin  The raw Origin request header.
+ * @param array  $allowed Normalized allowlist from rs_brian_chat_parse_origins().
+ * @return bool
+ */
+function rs_brian_chat_origin_allowed($origin, array $allowed)
+{
+    $origin = strtolower(trim((string) $origin));
+    if ($origin === '') {
+        return false;
+    }
+
+    $parts = parse_url($origin);
+    if (empty($parts['host']) || empty($parts['scheme'])) {
+        return false;
+    }
+
+    $normalized = $parts['scheme'] . '://' . $parts['host'];
+    if (!empty($parts['port'])) {
+        $normalized .= ':' . (int) $parts['port'];
+    }
+
+    $self = rs_brian_chat_parse_origins(rs_brian_chat_billing_base_url());
+    foreach (array_merge($allowed, $self) as $candidate) {
+        if ($candidate === $normalized) {
+            return true;
+        }
+
+        // "https://*.example.com" also matches https://shop.example.com and deeper.
+        if (strpos($candidate, '://*.') !== false) {
+            $suffix = str_replace('://*.', '://', $candidate);
+            $suffixHost = parse_url($suffix, PHP_URL_HOST);
+            if ($suffixHost && parse_url($suffix, PHP_URL_SCHEME) === $parts['scheme']
+                && substr($parts['host'], -(strlen($suffixHost) + 1)) === '.' . $suffixHost) {
+                return true;
+            }
+        }
+    }
+
+    return false;
+}
+
+/**
+ * Resolve the end visitor's IP for rate limiting and Brian's geo lookup.
+ *
+ * Forwarded headers are only honoured when the reseller has confirmed the install sits
+ * behind a trusted proxy/CDN — otherwise any client could spoof its way past the limiter.
+ *
+ * @param bool $trustProxy
+ * @return string
+ */
+function rs_brian_chat_client_ip($trustProxy = false)
+{
+    if ($trustProxy) {
+        if (!empty($_SERVER['HTTP_CF_CONNECTING_IP']) && filter_var($_SERVER['HTTP_CF_CONNECTING_IP'], FILTER_VALIDATE_IP)) {
+            return $_SERVER['HTTP_CF_CONNECTING_IP'];
+        }
+        if (!empty($_SERVER['HTTP_X_FORWARDED_FOR'])) {
+            $first = trim(explode(',', $_SERVER['HTTP_X_FORWARDED_FOR'])[0]);
+            if (filter_var($first, FILTER_VALIDATE_IP)) {
+                return $first;
+            }
+        }
+        if (!empty($_SERVER['HTTP_X_REAL_IP']) && filter_var($_SERVER['HTTP_X_REAL_IP'], FILTER_VALIDATE_IP)) {
+            return $_SERVER['HTTP_X_REAL_IP'];
+        }
+    }
+
+    return !empty($_SERVER['REMOTE_ADDR']) ? $_SERVER['REMOTE_ADDR'] : '';
+}
+
+/**
+ * Fixed-window rate limiter backed by mod_reliablesite_chat_limits.
+ *
+ * Consumes one hit from $bucket when the request is allowed. Returns the seconds the
+ * caller must wait when it is not, so the endpoint can answer with Retry-After.
+ *
+ * @param string $bucket Bucket key, e.g. "ip:203.0.113.7" or "install:day".
+ * @param int    $limit  Maximum hits per window.
+ * @param int    $window Window length in seconds.
+ * @return array {allowed: bool, retryAfter: int}
+ */
+function rs_brian_chat_rate_check($bucket, $limit, $window)
+{
+    $allowed = ['allowed' => true, 'retryAfter' => 0];
+
+    $limit = (int) $limit;
+    $window = (int) $window;
+    if ($limit <= 0 || $window <= 0) {
+        return $allowed;
+    }
+
+    try {
+        $now = time();
+        $bucket = substr($bucket, 0, 64);
+
+        $row = Capsule::table('mod_reliablesite_chat_limits')->where('bucket', $bucket)->first();
+
+        if (!$row || ($now - (int) $row->window_start) >= $window) {
+            Capsule::table('mod_reliablesite_chat_limits')->updateOrInsert(
+                ['bucket' => $bucket],
+                ['window_start' => $now, 'hits' => 1]
+            );
+            rs_brian_chat_rate_gc();
+            return $allowed;
+        }
+
+        if ((int) $row->hits >= $limit) {
+            $retryAfter = $window - ($now - (int) $row->window_start);
+            return ['allowed' => false, 'retryAfter' => max(1, $retryAfter)];
+        }
+
+        // Atomic in SQL, so parallel requests cannot both read the same count and
+        // each write back count+1.
+        Capsule::table('mod_reliablesite_chat_limits')->where('bucket', $bucket)->increment('hits');
+
+        return $allowed;
+    } catch (Exception $e) {
+        // A limiter outage must not take the assistant down with it.
+        logActivity("ReliableSite: Chat rate limit check failed: {$e->getMessage()}");
+        return $allowed;
+    }
+}
+
+/**
+ * Drop rate-limit rows whose window closed over a day ago. Runs on roughly 1% of
+ * limiter writes so the table stays small without adding a query to every request.
+ */
+function rs_brian_chat_rate_gc()
+{
+    try {
+        if (mt_rand(1, 100) !== 1) {
+            return;
+        }
+        Capsule::table('mod_reliablesite_chat_limits')
+            ->where('window_start', '<', time() - 86400)
+            ->delete();
+    } catch (Exception $e) {
+        // Non-fatal — the table is self-limiting by bucket key anyway.
+    }
+}
+
+/**
  * Resolve the operating system a customer selected at order time for a given
  * ReliableSite server, by reading the synced "Operating System" config option
  * selection. Returns the human-readable OS label, or null when the server is

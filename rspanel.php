@@ -31,7 +31,7 @@ function rspanel_config()
         'description' => 'Reseller module to manage ReliableSite dedicated servers.',
         'author' => 'ReliableSite.Net LLC',
         'language' => 'english',
-        'version' => '6.6',
+        'version' => '6.7',
         'fields' => [
             'apiKey' => [
                 'FriendlyName' => 'API Key',
@@ -181,6 +181,17 @@ function rspanel_activate()
             });
         }
 
+        // Fixed-window counters for the public white-label chat endpoint.
+        if (!Capsule::schema()->hasTable('mod_reliablesite_chat_limits')){
+            Capsule::schema()->create('mod_reliablesite_chat_limits', function ($table) {
+                $table->increments('id');
+                $table->string('bucket', 64);
+                $table->integer('window_start');
+                $table->integer('hits')->default(0);
+                $table->unique('bucket');
+            });
+        }
+
         // Insert the ReliableSite Sync Report email template
         $existingTemplate = Capsule::table('tblemailtemplates')
             ->where('name', 'ReliableSite Sync Report')
@@ -314,6 +325,21 @@ function rspanel_upgrade($vars)
     } catch (\Exception $e) {
         // Non-fatal
     }
+
+    // v6.7 — white-label sales assistant: rate-limit counters for the public endpoint.
+    try {
+        if (!Capsule::schema()->hasTable('mod_reliablesite_chat_limits')) {
+            Capsule::schema()->create('mod_reliablesite_chat_limits', function ($table) {
+                $table->increments('id');
+                $table->string('bucket', 64);
+                $table->integer('window_start');
+                $table->integer('hits')->default(0);
+                $table->unique('bucket');
+            });
+        }
+    } catch (\Exception $e) {
+        // Non-fatal
+    }
 }
 
 /**
@@ -412,6 +438,9 @@ function rspanel_output($vars)
     else if($action == 'brianchat'){
         rspanel_brian_chat();
     }
+    else if($action == 'savebrianchatsetting'){
+        rspanel_save_brianchat_setting();
+    }
     else{
         $dispatcher = new AdminDispatcher();
         $response = $dispatcher->dispatch($action, $vars);
@@ -455,6 +484,255 @@ function rspanel_brian_chat()
     $result = $api->sendMessage($message, $sessionId, $assignmentId, $clientIp);
 
     echo json_encode($result);
+    exit();
+}
+
+/**
+ * Emit a JSON response for the public chat endpoint and stop.
+ *
+ * @param int   $status  HTTP status code.
+ * @param array $payload Response body.
+ */
+function rspanel_chat_json($status, array $payload)
+{
+    http_response_code((int) $status);
+    header('Content-Type: application/json');
+    echo json_encode($payload);
+    exit();
+}
+
+/**
+ * Public JSON endpoint: POST index.php?m=rspanel&action=chat
+ *
+ * The reseller's own website posts {message, sessionId?, assignmentId?, email?} here
+ * and gets back the branded assistant's reply. Everything sensitive is added on this
+ * side: the reseller API key never reaches the browser, and billingBaseUrl is taken
+ * from the WHMCS System URL rather than the request, so a caller cannot make Brian
+ * quote a third party's catalog.
+ *
+ * Brian answers from this install's own `action=pricing` / `action=currencies` feeds,
+ * which only publish in-stock synced products — so the assistant cannot recommend
+ * hardware the reseller can't sell.
+ *
+ * Protection is an origin allowlist (browsers) plus a per-IP fixed-window rate limit
+ * and an optional install-wide daily cap (everything else). Configured on the admin
+ * Brian AI tab.
+ */
+function rspanel_brian_whitelabel_chat()
+{
+    $settings = rs_brian_chat_settings();
+    $origin = isset($_SERVER['HTTP_ORIGIN']) ? trim($_SERVER['HTTP_ORIGIN']) : '';
+
+    // A request with no Origin is not a browser cross-site call (server-side proxy,
+    // curl, mobile app), so CORS has nothing to say about it — the rate limiter is
+    // what governs those. Only ever echo back an origin we explicitly allow.
+    $originAllowed = ($origin === '') || rs_brian_chat_origin_allowed($origin, $settings['allowed_origins']);
+
+    header('Vary: Origin');
+    if ($origin !== '' && $originAllowed) {
+        header('Access-Control-Allow-Origin: ' . $origin);
+        header('Access-Control-Allow-Methods: POST, OPTIONS');
+        header('Access-Control-Allow-Headers: Content-Type');
+        header('Access-Control-Max-Age: 86400');
+    }
+
+    if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
+        http_response_code($originAllowed ? 204 : 403);
+        exit();
+    }
+
+    if (!$settings['enabled']) {
+        rspanel_chat_json(403, ['success' => false, 'errors' => ['The sales assistant is not enabled on this store.']]);
+    }
+
+    if (!$originAllowed) {
+        rspanel_chat_json(403, ['success' => false, 'errors' => ['This site is not authorised to use the sales assistant.']]);
+    }
+
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+        header('Allow: POST, OPTIONS');
+        rspanel_chat_json(405, ['success' => false, 'errors' => ['Use POST to send a message.']]);
+    }
+
+    // Accept a JSON body (preferred) or a classic form post.
+    $contentType = isset($_SERVER['CONTENT_TYPE']) ? strtolower($_SERVER['CONTENT_TYPE']) : '';
+    if (strpos($contentType, 'application/json') !== false) {
+        $decoded = json_decode(file_get_contents('php://input'), true);
+        $input = is_array($decoded) ? $decoded : [];
+    } else {
+        $input = $_POST;
+    }
+
+    $message = isset($input['message']) && is_string($input['message']) ? trim($input['message']) : '';
+    $sessionId = isset($input['sessionId']) && is_string($input['sessionId']) ? trim($input['sessionId']) : '';
+    $assignmentId = isset($input['assignmentId']) && is_string($input['assignmentId']) ? trim($input['assignmentId']) : '';
+    $email = isset($input['email']) && is_string($input['email']) ? trim($input['email']) : '';
+
+    if ($message === '') {
+        rspanel_chat_json(400, ['success' => false, 'errors' => ['Please enter a message.']]);
+    }
+    if (mb_strlen($message) > 2000) {
+        rspanel_chat_json(400, ['success' => false, 'errors' => ['Message must be 2000 characters or fewer.']]);
+    }
+    if ($email !== '' && !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+        rspanel_chat_json(400, ['success' => false, 'errors' => ['Please provide a valid email address.']]);
+    }
+
+    // Ids are echoed straight back to the API, so keep them to the shapes it issues.
+    if ($sessionId !== '' && !preg_match('/^[A-Za-z0-9._-]{1,128}$/', $sessionId)) {
+        rspanel_chat_json(400, ['success' => false, 'errors' => ['Invalid sessionId.']]);
+    }
+    if ($assignmentId !== '' && !preg_match('/^[A-Za-z0-9._-]{1,128}$/', $assignmentId)) {
+        rspanel_chat_json(400, ['success' => false, 'errors' => ['Invalid assignmentId.']]);
+    }
+
+    $clientIp = rs_brian_chat_client_ip($settings['trust_proxy']);
+
+    $limit = rs_brian_chat_rate_check('ip:' . $clientIp, $settings['rate_limit'], $settings['rate_window']);
+    if (!$limit['allowed']) {
+        header('Retry-After: ' . $limit['retryAfter']);
+        rspanel_chat_json(429, [
+            'success'    => false,
+            'errors'     => ['You have sent too many messages. Please wait a moment and try again.'],
+            'retryAfter' => $limit['retryAfter'],
+        ]);
+    }
+
+    if ($settings['daily_cap'] > 0) {
+        $capped = rs_brian_chat_rate_check('install:daily', $settings['daily_cap'], 86400);
+        if (!$capped['allowed']) {
+            header('Retry-After: ' . $capped['retryAfter']);
+            rspanel_chat_json(429, [
+                'success'    => false,
+                'errors'     => ['The sales assistant is temporarily unavailable. Please try again later.'],
+                'retryAfter' => $capped['retryAfter'],
+            ]);
+        }
+    }
+
+    // On the first turn mint a structured session id that encodes the source surface
+    // and this install's host, so the Brian dashboard can attribute the conversation.
+    // Later turns echo the id back, which is what preserves history.
+    if ($sessionId === '') {
+        $sessionId = rs_brian_generate_session_id('wl');
+    }
+
+    $reseller = rs_brian_chat_reseller_block($settings);
+    $api = rs_getBrianAPIObj();
+
+    // Configuration problems are the reseller's to fix, not the visitor's to read about.
+    // Catch them here so they land in the activity log instead of in a chat bubble.
+    $configError = '';
+    if (stripos($reseller['billingBaseUrl'], 'https://') !== 0) {
+        $configError = 'the WHMCS System URL must be a public HTTPS address';
+    } elseif ($reseller['companyName'] === '' || $reseller['agentName'] === '') {
+        $configError = 'the assistant name and company name must be set on the Brian AI tab';
+    } elseif ($api->getErrors()) {
+        $configError = implode(' ', $api->getErrors());
+    }
+
+    if ($configError !== '') {
+        logActivity('ReliableSite: Sales assistant request rejected — ' . $configError . '.');
+        rspanel_chat_json(503, ['success' => false, 'errors' => [rs_brian_chat_visitor_error(503)]]);
+    }
+
+    $result = $api->sendWhitelabelMessage($message, $reseller, $sessionId, $assignmentId, $email, $clientIp);
+
+    if (empty($result['success'])) {
+        // Never relay the upstream text: it names the ReliableSite agent and, on an auth
+        // failure, tells the reader to go check an API key. Neither belongs on a
+        // reseller's storefront. The full detail is already in the module log.
+        $status = rs_brian_chat_error_status((int) $result['httpCode']);
+        logActivity('ReliableSite: Sales assistant upstream failure (HTTP ' . (int) $result['httpCode'] . '): '
+            . implode(' ', (array) $result['errors']));
+
+        rspanel_chat_json($status, ['success' => false, 'errors' => [rs_brian_chat_visitor_error($status)]]);
+    }
+
+    // Deliberately narrower than the internal admin proxy: only what a public caller
+    // needs to render the reply and continue the conversation.
+    rspanel_chat_json(200, [
+        'success'      => true,
+        'response'     => $result['response'],
+        'sessionId'    => $result['sessionId'],
+        'assignmentId' => $result['assignmentId'],
+    ]);
+}
+
+/**
+ * Save the white-label sales assistant settings from the admin Brian AI tab.
+ * Fails closed: enabling the endpoint requires a complete, valid configuration.
+ */
+function rspanel_save_brianchat_setting()
+{
+    $success = 0;
+    $errors = [];
+
+    try {
+        $enabled = (isset($_POST['chat_enabled']) && $_POST['chat_enabled'] === '1') ? '1' : '0';
+        $agentName = isset($_POST['chat_agent_name']) ? trim($_POST['chat_agent_name']) : '';
+        $companyName = isset($_POST['chat_company_name']) ? trim($_POST['chat_company_name']) : '';
+        $currency = isset($_POST['chat_currency']) ? trim($_POST['chat_currency']) : '';
+        $originsRaw = isset($_POST['chat_allowed_origins']) ? trim($_POST['chat_allowed_origins']) : '';
+        $rateLimit = isset($_POST['chat_rate_limit']) ? (int) $_POST['chat_rate_limit'] : 20;
+        $rateWindow = isset($_POST['chat_rate_window']) ? (int) $_POST['chat_rate_window'] : 600;
+        $dailyCap = isset($_POST['chat_daily_cap']) ? (int) $_POST['chat_daily_cap'] : 0;
+        $trustProxy = (isset($_POST['chat_trust_proxy']) && $_POST['chat_trust_proxy'] === '1') ? '1' : '0';
+
+        if ($agentName === '' || mb_strlen($agentName) > 50) {
+            $errors[] = 'Please enter an assistant name of 50 characters or fewer.';
+        }
+        if ($companyName === '' || mb_strlen($companyName) > 100) {
+            $errors[] = 'Please enter a company name of 100 characters or fewer.';
+        }
+        if ($currency !== '' && !Capsule::table('tblcurrencies')->where('code', $currency)->exists()) {
+            $errors[] = 'Please select a currency configured in this WHMCS install.';
+        }
+
+        $origins = rs_brian_chat_parse_origins($originsRaw);
+        if ($originsRaw !== '' && empty($origins)) {
+            $errors[] = 'No valid websites could be read from the allowed websites list.';
+        }
+        if ($enabled === '1' && empty($origins)) {
+            $errors[] = 'Add at least one allowed website before enabling the sales assistant.';
+        }
+
+        if ($rateLimit < 1 || $rateLimit > 1000) {
+            $errors[] = 'Messages per visitor must be between 1 and 1000.';
+        }
+        if ($rateWindow < 60 || $rateWindow > 86400) {
+            $errors[] = 'The rate limit window must be between 60 and 86400 seconds.';
+        }
+        if ($dailyCap < 0 || $dailyCap > 100000) {
+            $errors[] = 'The daily message cap must be between 0 and 100000.';
+        }
+
+        // Brian only reads catalogs over public HTTPS, so a non-HTTPS System URL means
+        // replies would come back with no prices and no purchase links.
+        if ($enabled === '1' && stripos(rs_brian_chat_billing_base_url(), 'https://') !== 0) {
+            $errors[] = 'Your WHMCS System URL must be a public HTTPS address before the sales assistant can be enabled.';
+        }
+
+        if (empty($errors)) {
+            rsSaveSettings('chat_enabled', $enabled);
+            rsSaveSettings('chat_agent_name', $agentName);
+            rsSaveSettings('chat_company_name', $companyName);
+            rsSaveSettings('chat_currency', $currency);
+            rsSaveSettings('chat_allowed_origins', implode("\n", $origins));
+            rsSaveSettings('chat_rate_limit', $rateLimit);
+            rsSaveSettings('chat_rate_window', $rateWindow);
+            rsSaveSettings('chat_daily_cap', $dailyCap);
+            rsSaveSettings('chat_trust_proxy', $trustProxy);
+
+            $success = 1;
+        }
+    } catch (Exception $e) {
+        logActivity("ReliableSite: Error saving sales assistant settings {$e->getMessage()}");
+        $errors[] = 'An error occurred while saving. Please try again.';
+    }
+
+    header('Content-Type: application/json');
+    echo json_encode(array('success' => $success, 'errors' => $errors));
     exit();
 }
 
@@ -1041,6 +1319,13 @@ function rspanel_clientarea($vars)
             echo json_encode(array('success' => 0, 'errors' => array('An error occurred while retrieving pricing.')));
             exit;
         }
+    }
+
+    // Public endpoint — white-label sales assistant. The reseller's own site posts a
+    // visitor message here and this forwards it to Brian's white-label chat with the
+    // reseller API key attached server-side. See rspanel_brian_whitelabel_chat().
+    if ($action === 'chat') {
+        rspanel_brian_whitelabel_chat();
     }
 
     $serviceId = (isset($_REQUEST['sid']) ? $_REQUEST['sid'] : 0);
