@@ -578,6 +578,13 @@ function rspanel_brian_whitelabel_chat()
         rspanel_chat_json(400, ['success' => false, 'errors' => ['Please provide a valid email address.']]);
     }
 
+    // A form-encoded post can carry bytes that are not valid UTF-8 (a latin-1 page, say).
+    // json_encode() cannot represent those, so catch them here instead of letting an
+    // empty request body reach the API.
+    if (!mb_check_encoding($message, 'UTF-8')) {
+        rspanel_chat_json(400, ['success' => false, 'errors' => ['Your message contained characters that could not be processed.']]);
+    }
+
     // Ids are echoed straight back to the API, so keep them to the shapes it issues.
     if ($sessionId !== '' && !preg_match('/^[A-Za-z0-9._-]{1,128}$/', $sessionId)) {
         rspanel_chat_json(400, ['success' => false, 'errors' => ['Invalid sessionId.']]);
@@ -623,8 +630,9 @@ function rspanel_brian_whitelabel_chat()
     // Configuration problems are the reseller's to fix, not the visitor's to read about.
     // Catch them here so they land in the activity log instead of in a chat bubble.
     $configError = '';
-    if (stripos($reseller['billingBaseUrl'], 'https://') !== 0) {
-        $configError = 'the WHMCS System URL must be a public HTTPS address';
+    $urlProblem = rs_brian_chat_billing_url_problem($reseller['billingBaseUrl']);
+    if ($urlProblem !== '') {
+        $configError = $urlProblem;
     } elseif ($reseller['companyName'] === '' || $reseller['agentName'] === '') {
         $configError = 'the assistant name and company name must be set on the Brian AI tab';
     } elseif ($api->getErrors()) {
@@ -709,8 +717,9 @@ function rspanel_save_brianchat_setting()
 
         // Brian only reads catalogs over public HTTPS, so a non-HTTPS System URL means
         // replies would come back with no prices and no purchase links.
-        if ($enabled === '1' && stripos(rs_brian_chat_billing_base_url(), 'https://') !== 0) {
-            $errors[] = 'Your WHMCS System URL must be a public HTTPS address before the sales assistant can be enabled.';
+        $urlProblem = rs_brian_chat_billing_url_problem(rs_brian_chat_billing_base_url());
+        if ($enabled === '1' && $urlProblem !== '') {
+            $errors[] = 'The sales assistant cannot be enabled because ' . $urlProblem . '.';
         }
 
         if (empty($errors)) {

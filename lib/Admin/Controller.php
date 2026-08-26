@@ -4829,7 +4829,7 @@ EOF
         $chat = rs_brian_chat_settings();
         $billingBaseUrl = rs_brian_chat_billing_base_url();
         $chatEndpoint = ($billingBaseUrl !== '' ? $billingBaseUrl : '<your-whmcs-url>') . '/index.php?m=rspanel&action=chat';
-        $systemUrlSecure = (stripos($billingBaseUrl, 'https://') === 0);
+        $urlProblem = rs_brian_chat_billing_url_problem($billingBaseUrl);
         $currencies = array();
         try {
             $currencies = Capsule::table('tblcurrencies')->orderBy('code')->get();
@@ -4853,12 +4853,12 @@ EOF
                     It can only recommend products that are synced and in stock in this WHMCS install.
                 </p>
 
-                <?php if (!$systemUrlSecure): ?>
+                <?php if ($urlProblem !== ''): ?>
                     <div class="alert alert-warning">
                         <i class="fa fa-exclamation-triangle"></i>
-                        Your WHMCS System URL is not a public <code>https://</code> address. The assistant reads your
-                        catalog over the public internet, so replies would come back with no prices and no purchase
-                        links. Fix the System URL under <em>Setup &rarr; General Settings</em> first.
+                        The assistant cannot be used because <?php echo htmlspecialchars($urlProblem); ?>.
+                        It reads your catalog over the public internet, so replies would come back with no prices
+                        and no purchase links. Fix the System URL under <em>Setup &rarr; General Settings</em> first.
                     </div>
                 <?php endif; ?>
 

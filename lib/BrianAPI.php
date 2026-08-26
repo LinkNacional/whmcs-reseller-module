@@ -250,23 +250,27 @@ class BrianAPI{
      */
     public function sendWhitelabelMessage($message, array $reseller, $sessionId = '', $assignmentId = '', $email = '', $clientIp = '')
     {
-        $body = ['message' => $message];
+        // Every value is cast to string: the API's schema types these as strings, and a
+        // caller handing us an int id would otherwise serialise as a JSON number.
+        // Presence is tested with !== '' rather than empty(), which would also discard a
+        // legitimate value of "0".
+        $body = ['message' => (string) $message];
 
-        if (!empty($sessionId)) {
-            $body['sessionId'] = $sessionId;
+        if ((string) $sessionId !== '') {
+            $body['sessionId'] = (string) $sessionId;
         }
-        if (!empty($assignmentId)) {
-            $body['assignmentId'] = $assignmentId;
+        if ((string) $assignmentId !== '') {
+            $body['assignmentId'] = (string) $assignmentId;
         }
-        if (!empty($email)) {
-            $body['email'] = $email;
+        if ((string) $email !== '') {
+            $body['email'] = (string) $email;
         }
 
         // Fail before the round trip if the branding block is incomplete — the API
         // rejects these outright and a local message is far clearer than its 400.
         $missing = [];
         foreach (['agentName', 'companyName', 'billingPlatform', 'billingBaseUrl'] as $field) {
-            if (empty($reseller[$field])) {
+            if (!isset($reseller[$field]) || trim((string) $reseller[$field]) === '') {
                 $missing[] = $field;
             }
         }
@@ -274,6 +278,12 @@ class BrianAPI{
             $response = $this->newResponse($body);
             $response['errors'][] = 'The sales assistant is not fully configured (missing: ' . implode(', ', $missing) . ').';
             return $response;
+        }
+
+        // The reseller block is a fixed set of string fields; cast so a value that
+        // arrived as an int or bool cannot change the JSON types the API validates.
+        foreach ($reseller as $field => $value) {
+            $reseller[$field] = trim((string) $value);
         }
 
         $body['reseller'] = $reseller;
@@ -326,7 +336,17 @@ class BrianAPI{
         }
 
         $url = $this->apiUrl . $endpoint;
-        $body = json_encode($jsonBody);
+        $body = json_encode($jsonBody, JSON_UNESCAPED_SLASHES);
+
+        // json_encode() returns false on malformed UTF-8. Sending that as-is produced an
+        // empty request body with Content-Length: 0 and an opaque upstream 400, so stop
+        // here with a cause the log can actually explain.
+        if ($body === false) {
+            $response['errors'][] = 'Your message contained characters that could not be processed.';
+            logModuleCall('ReliableSite Brian', $endpoint,
+                ['url' => $url, 'jsonError' => json_last_error_msg()], $response);
+            return $response;
+        }
 
         $headers = [
             'x-api-key: ' . $this->apiKey,

@@ -240,9 +240,61 @@ function rs_brian_chat_billing_base_url()
         return '';
     }
 
+    // Order matters: strip trailing slashes first so a System URL saved as
+    // ".../index.php/" still has its index.php recognised and removed. Leaving it in
+    // would make the API derive ".../index.php/index.php?m=rspanel&action=pricing",
+    // which 404s and silently costs the assistant every price and purchase link.
+    $url = rtrim($url, '/');
     $url = preg_replace('#/index\.php$#i', '', $url);
 
     return rtrim($url, '/');
+}
+
+/**
+ * Check the billing base URL against the rules the chat API enforces, so a bad System
+ * URL is reported here with a specific cause instead of being rejected upstream.
+ *
+ * The API requires HTTPS and a publicly resolvable host, and refuses credential-bearing,
+ * localhost, private-network and link-local URLs. DNS resolution is left to the API;
+ * this catches the literal misconfigurations, which are the common ones.
+ *
+ * @param string $url Result of rs_brian_chat_billing_base_url().
+ * @return string A description of the problem, or '' when the URL is usable.
+ */
+function rs_brian_chat_billing_url_problem($url)
+{
+    $url = trim((string) $url);
+
+    if ($url === '') {
+        return 'the WHMCS System URL is not set';
+    }
+
+    $parts = parse_url($url);
+    if (empty($parts['host'])) {
+        return 'the WHMCS System URL is not a valid URL';
+    }
+
+    $scheme = isset($parts['scheme']) ? strtolower($parts['scheme']) : '';
+    if ($scheme !== 'https') {
+        return 'the WHMCS System URL must use https://';
+    }
+
+    if (!empty($parts['user']) || !empty($parts['pass'])) {
+        return 'the WHMCS System URL must not contain a username or password';
+    }
+
+    $host = strtolower(trim($parts['host'], '[]')); // strip the brackets around an IPv6 literal
+
+    if ($host === 'localhost' || substr($host, -10) === '.localhost' || substr($host, -6) === '.local') {
+        return 'the WHMCS System URL must be a public address, not "' . $host . '"';
+    }
+
+    if (filter_var($host, FILTER_VALIDATE_IP)
+        && !filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) {
+        return 'the WHMCS System URL points at a private or reserved IP address (' . $host . ')';
+    }
+
+    return '';
 }
 
 /**
