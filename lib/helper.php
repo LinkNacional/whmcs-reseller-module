@@ -3,6 +3,7 @@
 use WHMCS\Database\Capsule;
 
 require_once __DIR__ . '/reliableSiteAPI.php';
+require_once __DIR__ . '/instant_kvm.php';
 require_once __DIR__ . '/OrderAPI.php';
 require_once __DIR__ . '/BrianAPI.php';
 require_once __DIR__ . '/Inventory_API.php';

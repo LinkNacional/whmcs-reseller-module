@@ -2752,6 +2752,15 @@ EOF
             <?php echo rs_adminNavTabs($modulelink, 'servers'); ?>
             <?php echo rs_adminServerNavTabs($modulelink, $rsServerId, 'managekvm'); ?>
             <h2>KVM Over IP</h2>
+            <?php $instantKvmUrl = rs_instant_kvm_link('admin', $rsServerId); ?>
+            <?php if ($instantKvmUrl): ?>
+            <div class="alert alert-info">
+                <strong>Instant KVM</strong>
+                <p>Open a dedicated browser console. Console access includes power, keyboard and media controls.</p>
+                <a class="btn btn-primary" target="_blank" rel="noopener noreferrer" href="<?php echo htmlspecialchars($instantKvmUrl, ENT_QUOTES, 'UTF-8'); ?>">Open Instant KVM</a>
+            </div>
+            <?php endif; ?>
+            <h3>Legacy KVM / IPMI</h3>
 
             <?php
                if(!empty($errors)){

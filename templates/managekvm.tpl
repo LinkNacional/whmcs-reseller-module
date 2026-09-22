@@ -1,3 +1,11 @@
+{if $instantKvmUrl}
+    <div class="alert alert-info">
+        <strong>Instant KVM</strong>
+        <p>Open a dedicated browser console. Console access includes power, keyboard and media controls.</p>
+        <a href="{$instantKvmUrl|escape:'html'}" target="_blank" rel="noopener noreferrer" class="btn btn-primary">Open Instant KVM</a>
+    </div>
+{/if}
+<h5 class="rs-section-title">Legacy KVM / IPMI</h5>
 {if $error != ''}
     <div class="alert alert-danger">{$error}</div>
 {else}

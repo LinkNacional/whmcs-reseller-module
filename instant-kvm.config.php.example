@@ -1,0 +1,13 @@
+<?php
+// Copy to instant-kvm.config.php INSIDE the module. No credentials belong here.
+return [
+    // Exact, lowercase HTTPS origins only; no wildcards, paths or trailing slash.
+    // Add another location only after independently verifying its provider origin.
+    'origins' => ['https://kvmproxy-ny1.reliablesite.net'],
+    // Literal immediate REMOTE_ADDR peers. A trusted edge must OVERWRITE
+    // X-Forwarded-For with exactly one literal browser IP, never a chain.
+    'trustedProxies' => [],
+    // Optional: a private, PHP-writable, non-web-served directory with reliable
+    // flock semantics, shared by ALL web nodes for installation-wide limiting.
+    // 'rateDirectory' => '/private/shared/rspanel-instant-kvm-limits',
+];

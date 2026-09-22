@@ -249,6 +249,7 @@ class Controller{
                 'sid' => $vars['sid'],
                 'error' => $error,
                 'serverName' => $order->rsServerName,
+                'instantKvmUrl' => rs_instant_kvm_link('client', $serviceId),
                 'yourIP' => $yourIP,
                 'kvmDetails' => $kvmDetails,
                 'IPMISessions' => $IPMISessions
