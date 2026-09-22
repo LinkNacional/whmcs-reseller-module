@@ -1,14 +1,11 @@
-:root { color-scheme: light; font: 16px/1.5 system-ui, sans-serif; color: #202b38; background: #f3f5f7; }
-body { margin: 0; }
-main { margin: 0 auto; padding: 24px; max-width: 1600px; min-width: 0; }
-h1 { font-size: 1.65rem; margin: 0; }
-header p { margin-top: 6px; }
-.console-controls { background: white; border: 1px solid #c5cdd6; border-radius: 6px; padding: 16px; margin-bottom: 20px; overflow-wrap: anywhere; }
-.console-controls p:first-child { margin-top: 0; }
-#console-status { font-weight: 600; }
-button { font: inherit; background: #185da6; color: white; border: 0; border-radius: 4px; padding: 11px 18px; min-height: 44px; cursor: pointer; max-width: 100%; white-space: normal; }
-button:disabled { background: #536373; cursor: default; }
-button:focus-visible { outline: 3px solid #112e50; outline-offset: 3px; }
-.console-note { font-size: .9rem; color: #435264; margin-bottom: 0; }
-#instant-kvm { min-width: 0; max-width: 100%; }
-@media (max-width: 480px) { main { padding: 14px; } button { width: 100%; } }
+:root { color-scheme: dark; font: 16px/1.5 system-ui, sans-serif; color: #e6edf3; background: #0d1117; }
+html, body { margin: 0; width: 100%; height: 100%; }
+main, #instant-kvm { width: 100%; height: 100%; min-width: 0; }
+main { height: 100vh; height: 100dvh; }
+/* Only size our host. The provider owns its widget and Shadow DOM. */
+.console-controls { position: absolute; z-index: 1; top: 0; left: 0; right: 0; padding: 16px; background: #0d1117; overflow-wrap: anywhere; }
+#console-status { margin: 0 0 12px; }
+button { font: inherit; background: #185da6; color: white; border: 1px solid #75b6ff; border-radius: 4px; padding: 11px 18px; min-height: 44px; cursor: pointer; max-width: 100%; white-space: normal; }
+button:disabled { cursor: default; }
+button:focus-visible { outline: 3px solid #e6edf3; outline-offset: 3px; }
+[hidden] { display: none !important; }

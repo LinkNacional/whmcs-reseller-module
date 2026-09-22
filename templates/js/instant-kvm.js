@@ -2,15 +2,16 @@
 (() => {
     const form = document.getElementById('console-launch');
     if (!form) return;
+    const state = document.getElementById('console-state');
     const status = document.getElementById('console-status');
     const button = form.querySelector('button');
     let mounted = false;
     let pending = false;
-    form.addEventListener('submit', async event => {
-        event.preventDefault();
+    async function launch() {
         if (mounted || pending) return;
         pending = true;
         button.disabled = true;
+        button.hidden = true;
         status.textContent = 'Requesting console launch…';
         try {
             const response = await fetch(window.location.href, {
@@ -35,14 +36,15 @@
             script.dataset.target = 'instant-kvm';
             script.referrerPolicy = 'no-referrer';
             script.onerror = () => {
+                state.hidden = false;
                 status.textContent = 'Could not load the KVM console. Close this tab, then request a fresh launch.';
             };
             script.onload = () => {
-                status.textContent = 'Console script loaded. Use its Disconnect control when finished. If the console does not connect, close this tab and request a fresh launch.';
+                // Script load is not proof of a connected video session.
+                state.hidden = true;
             };
             document.body.appendChild(script);
             status.textContent = 'Loading console…';
-            button.textContent = 'Console requested';
         } catch (error) {
             // No logging: URLs and provider payloads are credentials.
             status.textContent = error instanceof TypeError
@@ -50,10 +52,17 @@
                 : error.message;
             if (!mounted) {
                 button.disabled = false;
+                button.hidden = false;
                 button.textContent = 'Request a fresh launch';
             }
         } finally {
             pending = false;
         }
+    }
+    form.addEventListener('submit', event => {
+        event.preventDefault();
+        launch();
     });
+    // Opening this page is the explicit action; the server GET never launches.
+    launch();
 })();

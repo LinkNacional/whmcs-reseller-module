@@ -2,7 +2,7 @@
 
 ## Scope and integration
 
-Implements the supplied Instant KVM specification in both **Client → Manage Server → KVM** and **Admin → ReliableSite → Manage Servers → KVM**. The new **Open Instant KVM** link is displayed only after authorized, active server/capability verification. It opens a dedicated module page; **Launch Instant KVM** there performs the POST. Legacy KVM/IPMI remains separate and unchanged, including its enable/disable operations. Instant KVM never calls EnableKVM.
+Implements the supplied Instant KVM specification in both **Client → Manage Server → KVM** and **Admin → ReliableSite → Manage Servers → KVM**. The new **Open Instant KVM** link is displayed only after authorized, active server/capability verification. Opening that link is the explicit launch action: the authenticated dedicated-page GET only renders the view, then its JavaScript automatically sends one CSRF-protected POST and mounts the approved provider script. There is no second Launch button. Legacy KVM/IPMI remains separate and unchanged, including its enable/disable operations. Instant KVM never calls EnableKVM.
 
 The dedicated module route is:
 
@@ -18,6 +18,7 @@ No native WHMCS files, database schema, hooks, existing API transport, or token 
 | Client/admin Instant KVM entry points | approved_requirement: delegated user request and supplied spec §§2–4 | Legacy-only → separate capability-gated console | Synthetic policy/adapter/DOM tests; live WHMCS tab QA pending |
 | Authorization, CSRF, IP trust, limits, origins, no-store | approved_requirement: user security acceptance criteria and spec §6 | No Instant KVM endpoint → guarded module-only GET/POST | Synthetic rejection tests; staging identity/proxy/header checks pending |
 | Safe token/launch transport | approved_requirement: inspect logging wrapper, no secrets logged, spec §§1,3,5 | Existing unsafe legacy transport bypassed → isolated verified TLS/no retries | Synthetic success/error fixtures; actual provider lifecycle not exercised |
+| Single-action, edge-to-edge console | approved_requirement: user requested removal of the second Launch click and white borders in both admin/client areas | Shared dedicated view automatically POSTs once after opening; full-viewport host with minimal loading/error state and explicit pre-mount retry | Synthetic browser/DOM/layout tests; provider Shadow DOM and live controls untouched |
 | Legacy transport logging/TLS behavior | needs_approval: discovered baseline defect, no authority to change | Unchanged | Reported below, not repaired or expanded into unrelated cleanup |
 
 ## Security boundaries
@@ -43,7 +44,7 @@ The existing `reliableSiteAPI::callAPI()` logs full responses, and its token hel
 
 Launch is a single bodyless POST with `sourceIP`, after a fresh capability check. HTTP 400/401/409/429/502, non-JSON/WAF HTML, malformed JSON, application `status !== true`, missing/case-mismatched `JavascriptUrl` and unapproved origins fail safely. A 401 is not blindly treated as expired JWT. Transport timeout has an unknown launch outcome. There is no automatic retry or undocumented idempotency key. The user may explicitly request another launch after waiting; the local limiter still applies.
 
-The dedicated page excludes WHMCS chrome/analytics. It appends the exact approved script URL with `data-target="instant-kvm"` and `referrerPolicy="no-referrer"`; no iframe. It mounts at most once per document. After script load/failure, close the page and open a fresh one rather than remove/remount the widget. The provider owns Shadow DOM, token redemption, secure WebSockets, Disconnect and page-exit cleanup. Script load success is **not** proof of video/session connectivity. No internal session endpoint is called; closing a tab does not prove unused tokens were revoked. Token TTL and concurrent/provider rate limits are undocumented; no values are invented.
+The dedicated page excludes WHMCS chrome/analytics and uses a full-viewport host without a header, white panel, outer padding or instructional copy. A minimal accessible loading/error status is shown until the provider script loads; the status then hides, leaving the viewport to the provider. Only failures before script insertion expose an explicit retry button. There are no automatic retries. Provider-owned internal layout/Shadow DOM is not restyled. It appends the exact approved script URL with `data-target="instant-kvm"` and `referrerPolicy="no-referrer"`; no iframe. It mounts at most once per document. After script load/failure, close the page and open a fresh one rather than remove/remount the widget. The provider owns Shadow DOM, token redemption, secure WebSockets, Disconnect and page-exit cleanup. Script load success is **not** proof of video/session connectivity. No internal session endpoint is called; closing a tab does not prove unused tokens were revoked. Token TTL and concurrent/provider rate limits are undocumented; no values are invented.
 
 Provider JavaScript executes in this dedicated page's billing-origin security context. A separately isolated console origin is not implemented here. Review that trust decision before rollout. If CSP is configured upstream, validate narrowly scoped script/style/connect HTTPS and WSS allowances for approved provider origins, including the widget's inline styles. Do not disable CSP broadly. Exclude this route and outbound token/launch traffic from body capture, analytics and APM traces; redact API-key query strings, Authorization and launch URLs in infrastructure logs. Browser/network screenshots and HAR files may themselves contain launch credentials.
 
@@ -55,6 +56,7 @@ All automated provider fixtures are explicitly **synthetic**. They do not prove 
 php tests/instant-kvm.php
 php tests/instant-kvm-adapter.php
 node tests/instant-kvm-js.cjs
+php tests/instant-kvm-layout.php
 node --check templates/js/instant-kvm.js
 php -l lib/InstantKvm.php
 php -l lib/instant_kvm.php
@@ -74,13 +76,19 @@ The fixture is restricted to PHP's CLI server and loopback clients. It uses the 
 
 Before production rollout, independently review the diff, then use approved staging deployment and an authorized active test server to verify: client ownership and member permissions, suspended service/addon rejection, an admin with/without module Access Control, expired/logout session, CSRF rejection, the fourth launch attempt within one minute, exact browser public IP through the approved proxy, one deliberate live launch, provider origin, console/video/WebSockets/CSP, and Disconnect. Do not exercise power, keyboard or media operations without separate approval. Confirm existing client/admin KVM tab layouts against baseline screenshots at narrow and desktop widths. The initial implementation and independent review were source-only.
 
-### Development deployment verification
+### Single-action UX verification
+
+The subsequent UX-only revision changes the shared view, stylesheet and browser controller, not the endpoint or either area's Open link. **Opening the live dedicated page in a JavaScript-enabled browser now requests a launch automatically.** A raw authenticated GET still never launches server-side; do not use live browser navigation for passive layout QA.
+
+Local synthetic verification covered automatic POST, duplicate-submit suppression, explicit retry only, exact provider URL/origin checks, at-most-once mount, script-load failure and unavailable rendering. Baselines were captured before edits, then loading/error/script-error/unavailable/synthetic-mounted states were captured at 320×568, 390×844, 768×1024, 1366×768 and 1920×1080. The host occupies the full viewport with no page horizontal overflow. Evidence, request/mount metrics and the synthetic browser hook are under `/home/ubuntu/.hermes/cache/instant-kvm-ux-qa/`. These tests do not load provider code or prove the provider's internal sizing/video behavior. The UX revision has not been deployed; independent review and authorized live confirmation remain pending.
+
+### Initial development deployment verification
 
 The reviewed runtime files were subsequently deployed to the development WHMCS module directory, with byte-for-byte comparison against source. No native WHMCS files, database records, or legacy KVM settings were changed. Tests and documentation were not published as web endpoints.
 
 Observed on the real development installation:
 - The authenticated admin KVM tab shows the capability-gated Instant KVM link for the checked eligible server; the legacy KVM controls remain separate. A desktop baseline/final comparison preserved navigation and layout.
-- The dedicated admin console GET renders the ready state using the configured backend API credential, validating the provider's active/capability response without creating a launch.
+- The initial dedicated admin console GET rendered the ready state using the configured backend API credential, validating the provider's active/capability response without creating a launch.
 - A deliberately invalid CSRF POST returns HTTP 403 and `Cache-Control: no-store`.
 - Unauthenticated admin and client requests return HTTP 401 and `Cache-Control: no-store`.
 - The dedicated live page was visually checked at 1366×768 and 390×844 with no horizontal overflow. Evidence is stored outside the repository under `/home/ubuntu/.hermes/cache/instant-kvm-qa/`.

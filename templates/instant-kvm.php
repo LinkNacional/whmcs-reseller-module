@@ -14,18 +14,15 @@ $escape = function ($value) { return htmlspecialchars((string)$value, ENT_QUOTES
 </head>
 <body>
 <main>
-    <header><h1>Instant KVM console</h1><p>A privileged console with keyboard, mouse, media and power controls.</p></header>
-    <section class="console-controls" aria-label="Console launch">
-        <p>Keep this page open while using the console. Use the console's Disconnect control before closing this tab.</p>
-        <p>Your current browser IP will be bound to the launch. If your VPN or network changes, close this tab and request a fresh launch.</p>
-        <p id="console-status" role="status" aria-live="polite"><?= $escape($error ?: 'Ready. Launch only when you intend to control this server.') ?></p>
+    <section id="console-state" class="console-controls" aria-label="Console status">
+        <p id="console-status" role="status" aria-live="polite"><?= $escape($error ?: 'Requesting console launch…') ?></p>
         <?php if ($available && !$error): ?>
         <form id="console-launch" method="post" data-origins="<?= $escape(json_encode($config['origins'])) ?>">
             <input type="hidden" name="csrf" value="<?= $escape($csrf) ?>">
-            <button type="submit">Launch Instant KVM</button>
+            <button type="submit" hidden>Request a fresh launch</button>
         </form>
+        <noscript>JavaScript is required to open the console.</noscript>
         <?php endif; ?>
-        <p class="console-note">Legacy KVM is managed separately in the server's KVM tab. Closing this page is not proof that an unused launch token was revoked.</p>
     </section>
     <div id="instant-kvm" aria-label="Remote server console"></div>
 </main>

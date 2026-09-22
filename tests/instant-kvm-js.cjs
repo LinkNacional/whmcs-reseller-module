@@ -8,10 +8,11 @@ async function run(url, responseOk = true) {
     let submit, requests = 0;
     const button = {disabled: false};
     const status = {};
+    const state = {hidden: false};
     const scripts = [];
     const form = {dataset: {origins: '["https://kvmproxy-ny1.reliablesite.net"]'}, querySelector: () => button, addEventListener: (_, fn) => { submit = fn; }};
     const context = {URL, Error, TypeError, FormData: class {}, window: {location: {href: 'https://billing.example/modules/addons/rspanel/instant-kvm.php?mode=client&id=1'}}, document: {
-        getElementById: id => id === 'console-launch' ? form : status,
+        getElementById: id => id === 'console-launch' ? form : id === 'console-state' ? state : status,
         createElement: () => ({dataset: {}}), body: {appendChild: el => scripts.push(el)}
     }, fetch: async (path, options) => {
         requests++;
@@ -19,8 +20,10 @@ async function run(url, responseOk = true) {
         return {ok: responseOk, headers: {get: () => 'application/json'}, json: async () => ({JavascriptUrl: url, error: 'Synthetic failure'})};
     }};
     vm.runInNewContext(code, context);
-    await submit({preventDefault() {}});
-    return {button, status, scripts, submit, requests: () => requests};
+    assert.equal(requests, 1, 'opening the page automatically sends one POST'); assertions++;
+    await submit({preventDefault() {}}); // A duplicate action while pending must not launch again.
+    await new Promise(resolve => setImmediate(resolve));
+    return {button, status, state, scripts, submit, requests: () => requests};
 }
 (async () => {
     const url = 'https://kvmproxy-ny1.reliablesite.net/embed/v1/kvm.js?token=SYNTHETIC%2B&x=1';
@@ -30,7 +33,11 @@ async function run(url, responseOk = true) {
     assert.equal(good.scripts[0].referrerPolicy, 'no-referrer');
     await good.submit({preventDefault() {}});
     assert.equal(good.requests(), 1);
+    assert.equal(good.button.hidden, true);
+    good.scripts[0].onload();
+    assert.equal(good.state.hidden, true, 'loaded provider owns the full viewport');
     good.scripts[0].onerror();
+    assert.equal(good.state.hidden, false); assertions += 3;
     assert.match(good.status.textContent, /Close this tab/);
     assert.equal(good.button.disabled, true); assertions += 6;
     for (const bad of ['http://kvmproxy-ny1.reliablesite.net/a', 'https://kvmproxy-ny1.reliablesite.net.evil/a', 'https://user@kvmproxy-ny1.reliablesite.net/a']) {
@@ -39,5 +46,11 @@ async function run(url, responseOk = true) {
     }
     const failure = await run('', false);
     assert.equal(failure.scripts.length, 0); assert.equal(failure.requests(), 1); assert.equal(failure.button.disabled, false); assertions += 3;
+    assert.equal(failure.button.hidden, false); assertions++;
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(failure.requests(), 1, 'no automatic retries'); assertions++;
+    await failure.submit({preventDefault() {}});
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(failure.requests(), 2, 'explicit retry only'); assertions++;
     console.log(`PASS ${assertions} JavaScript assertions (synthetic)`);
 })().catch(error => { console.error(error); process.exitCode = 1; });
