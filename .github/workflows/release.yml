@@ -22,7 +22,7 @@ jobs:
       - name: Package into zip
         run: |
           mkdir -p rspanel
-          rsync -a --exclude='.git' --exclude='.github' --exclude='rspanel' . rspanel/
+          rsync -a --exclude='.git' --exclude='.github' --exclude='.gitignore' --exclude='tests' --exclude='docs' --exclude='instant-kvm.config.php' --exclude='rspanel' . rspanel/
           zip -r "ReliableSite-WHMCS-Reseller-${{ steps.version.outputs.VERSION }}.zip" rspanel/
 
       - name: Create GitHub Release
