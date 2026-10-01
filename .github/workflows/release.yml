@@ -17,16 +17,56 @@ jobs:
 
       - name: Extract version from tag
         id: version
-        run: echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+        run: |
+          if [[ ! "$GITHUB_REF_NAME" =~ ^v[0-9]+(\.[0-9]+)+$ ]]; then
+            echo 'Expected a numeric release tag such as v6.9.' >&2
+            exit 1
+          fi
+          echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
 
       - name: Package into zip
+        env:
+          VERSION: ${{ steps.version.outputs.VERSION }}
         run: |
           mkdir -p rspanel
-          rsync -a --exclude='.git' --exclude='.github' --exclude='.gitignore' --exclude='tests' --exclude='docs' --exclude='instant-kvm.config.php' --exclude='rspanel' . rspanel/
-          zip -r "ReliableSite-WHMCS-Reseller-${{ steps.version.outputs.VERSION }}.zip" rspanel/
+          rsync -a --exclude='.git' --exclude='.github' --exclude='.gitignore' --exclude='tests' --exclude='docs' --exclude='scripts' --exclude='instant-kvm.config.php' --exclude='rspanel' . rspanel/
+          zip -r "ReliableSite-WHMCS-Reseller-${VERSION}.zip" rspanel/
+
+      - name: Build version manifest from release changelog
+        run: python3 scripts/build-version-json.py "$GITHUB_REF_NAME" docs/CHANGELOG.md > version.json
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           body_path: docs/CHANGELOG.md
           files: ReliableSite-WHMCS-Reseller-${{ steps.version.outputs.VERSION }}.zip
+
+      - name: Publish version manifest over SSH
+        env:
+          VERSION_HOST: ${{ vars.VERSION_SSH_HOST }}
+          VERSION_KEY: ${{ secrets.VERSION_SSH_KEY }}
+          VERSION_KNOWN_HOSTS: ${{ vars.VERSION_SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$VERSION_HOST" || -z "$VERSION_KEY" || -z "$VERSION_KNOWN_HOSTS" ]]; then
+            echo 'Configure VERSION_SSH_HOST and VERSION_SSH_KNOWN_HOSTS as repository variables, and VERSION_SSH_KEY as a repository secret.' >&2
+            exit 1
+          fi
+          if [[ ! "$VERSION_HOST" =~ ^[a-zA-Z0-9.-]+$ ]]; then
+            echo 'VERSION_SSH_HOST must be a hostname or IP address.' >&2
+            exit 1
+          fi
+          install -d -m 700 "$HOME/.ssh"
+          printf '%s\n' "$VERSION_KEY" > "$HOME/.ssh/version_deploy_key"
+          printf '%s\n' "$VERSION_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+          chmod 600 "$HOME/.ssh/version_deploy_key" "$HOME/.ssh/known_hosts"
+          ssh_args=(-i "$HOME/.ssh/version_deploy_key" -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$HOME/.ssh/known_hosts")
+          target="ubuntu@$VERSION_HOST"
+          final='/home/ubuntu/versions/whmcs-reseller-module.json'
+          temporary="${final}.${GITHUB_RUN_ID}.${GITHUB_RUN_ATTEMPT}.tmp"
+          installer="/home/ubuntu/versions/.install-version-${GITHUB_RUN_ID}.${GITHUB_RUN_ATTEMPT}.py"
+          ssh "${ssh_args[@]}" "$target" 'mkdir -p /home/ubuntu/versions'
+          scp "${ssh_args[@]}" version.json "$target:$temporary"
+          scp "${ssh_args[@]}" scripts/install-version-json.py "$target:$installer"
+          ssh "${ssh_args[@]}" "$target" "python3 '$installer' '$temporary' '$final'"
+          ssh "${ssh_args[@]}" "$target" "rm -f '$installer'"
