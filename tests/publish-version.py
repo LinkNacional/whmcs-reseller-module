@@ -37,14 +37,17 @@ class VersionManifestTests(unittest.TestCase):
         result = self.run_script('v6.9', '# v6.9\n- Current.\n# v6.8\n- Old.\n')
         self.assertNotEqual(result.returncode, 0)
 
-    def test_v610_includes_previous_admin_changes_and_manifest_deployment(self):
+    def test_v611_preserves_client_facing_changes_without_deployment_note(self):
         changelog = SCRIPT.parents[1] / 'docs' / 'CHANGELOG.md'
-        result = subprocess.run(['python3', str(SCRIPT), 'v6.10', str(changelog)], capture_output=True, text=True)
+        result = subprocess.run(['python3', str(SCRIPT), 'v6.11', str(changelog)], capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
         changes = json.loads(result.stdout)['changes']
         self.assertTrue(any('Overview checklist' in change for change in changes))
         self.assertTrue(any('guided catalog setup' in change for change in changes))
-        self.assertTrue(any('version manifest' in change for change in changes))
+        self.assertEqual(len(changes), 6)
+        self.assertTrue(any('detects newer versions' in change and 'latest changelog' in change for change in changes))
+        self.assertTrue(any('recurring syncs' in change and 'four consecutive' in change for change in changes))
+        self.assertFalse(any('GitHub Actions' in change for change in changes))
 
 
 if __name__ == '__main__':

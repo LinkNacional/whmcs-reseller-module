@@ -3,6 +3,7 @@
 namespace WHMCS\Module\Addon\rspanel\Admin;
 
 require_once __DIR__ . '/SetupStatus.php';
+require_once __DIR__ . '/VersionFeed.php';
 
 use WHMCS\Database\Capsule;
 /**
@@ -32,9 +33,19 @@ class Controller{
             'style' => rsGetSettings('import_config_style'),
             'product_count' => Capsule::table('mod_reliablesite_sync')->join('tblproducts', 'tblproducts.id', '=', 'mod_reliablesite_sync.product_id')->count(),
         ]);
-        // Per-product last_sync is only set on creation; the sync log records each completed run.
-        $latestLog = Capsule::table('mod_reliablesite_sync_logs')->orderBy('id', 'desc')->first(['date', 'log']);
+        // Per-product last_sync is only set on creation; logs record each completed run.
+        $recentLogs = Capsule::table('mod_reliablesite_sync_logs')->orderBy('date', 'desc')->limit(5)->get(['date', 'log']);
+        $latestLog = $recentLogs->first();
         $sync = SetupStatus::syncResult($latestLog ? $latestLog->date : 0, $latestLog ? $latestLog->log : '');
+        $runs = [];
+        foreach ($recentLogs as $run) {
+            $runs[] = ['date' => (int) $run->date, 'log' => $run->log];
+        }
+        // Cron uses the host's wall-clock timezone, which can differ from WHMCS/PHP's UTC setting.
+        $hostTimezone = @file_get_contents('/etc/timezone');
+        $recurringSync = SetupStatus::cronEvidence($runs, rsGetSettings('sync_cron_frequency') ?: '*/15 * * * *', time(), trim((string) $hostTimezone) ?: null);
+        $installedVersion = rspanel_config()['version'];
+        $publishedVersion = VersionFeed::fetch();
         $base = htmlspecialchars($modulelink, ENT_QUOTES, 'UTF-8');
         $catalog = $base . '&amp;action=products';
         $html = rs_adminNavTabs($modulelink, 'index');
@@ -57,9 +68,14 @@ class Controller{
         } else {
             $html .= '<p><strong>No sync recorded yet.</strong> Run the first import to populate the catalog.</p>';
         }
-        $html .= '<p class="rs-card-note">Automated sync requires a server cron job; a saved schedule does not confirm it is running.</p><a href="' . $catalog . '#sync_cron_frequency">View sync setup &rarr;</a></section>';
-        $html .= '<section class="rs-overview-card"><h3><i class="fa fa-arrow-circle-up" aria-hidden="true"></i> Module upgrades</h3><p><strong>Upgrade detection coming soon</strong></p><p class="rs-card-note">Available versions and their changelogs will appear here once detection is implemented. This panel does not check for updates yet.</p></section></div></div>';
-        $html .= '<style>.rs-setup{max-width:1100px}.rs-setup-steps,.rs-overview-panels{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;padding:0}.rs-setup-steps{list-style:none}.rs-setup-steps li,.rs-overview-card{border:1px solid #ddd;border-radius:5px;padding:18px;background:#fff;min-width:0}.rs-setup-steps li{position:relative}.rs-setup-check{position:absolute;top:16px;right:16px;display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:50%;background:#258247;color:#fff;font-size:13px}.rs-setup-steps li p{min-height:55px}.rs-setup-state{display:block;font-size:12px;text-transform:uppercase;font-weight:bold;color:#355d72;margin-bottom:8px;padding-right:30px}.rs-overview-panels{grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));margin-top:16px}.rs-overview-card h3{font-size:17px;margin:0 0 18px;color:#333}.rs-overview-card h3 .fa{margin-right:8px;color:#355d72}.rs-overview-card p{margin:0 0 12px}.rs-overview-card .rs-card-note{color:#555}.rs-overview-card a{display:inline-block;margin-top:4px}</style>';
+        if ($recurringSync) {
+            $html .= '<p class="rs-version-current"><i class="fa fa-check-circle" aria-hidden="true"></i> Recurring sync observed</p><p class="rs-card-note">Four consecutive successful intervals match the configured schedule. This suggests automation is active; it does not verify the server cron configuration directly.</p>';
+        } else {
+            $html .= '<p class="rs-card-note">Recurring sync not yet confirmed. Four consecutive successful intervals are needed to show an active schedule.</p>';
+        }
+        $html .= '<a href="' . $catalog . '#sync_cron_frequency">View sync setup &rarr;</a></section>';
+        $html .= '<section class="rs-overview-card"><h3><i class="fa fa-arrow-circle-up" aria-hidden="true"></i> Module upgrades</h3>' . VersionFeed::render($installedVersion, $publishedVersion) . '</section></div></div>';
+        $html .= '<style>.rs-setup{max-width:1100px}.rs-setup-steps,.rs-overview-panels{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;padding:0}.rs-setup-steps{list-style:none}.rs-setup-steps li,.rs-overview-card{border:1px solid #ddd;border-radius:5px;padding:18px;background:#fff;min-width:0}.rs-setup-steps li{position:relative}.rs-setup-check{position:absolute;top:16px;right:16px;display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:50%;background:#258247;color:#fff;font-size:13px}.rs-setup-steps li p{min-height:55px}.rs-setup-state{display:block;font-size:12px;text-transform:uppercase;font-weight:bold;color:#355d72;margin-bottom:8px;padding-right:30px}.rs-overview-panels{grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));margin-top:16px}.rs-overview-card h3{font-size:17px;margin:0 0 18px;color:#333}.rs-overview-card h3 .fa{margin-right:8px;color:#355d72}.rs-overview-card p{margin:0 0 12px}.rs-overview-card .rs-card-note{color:#555}.rs-overview-card a{display:inline-block;margin-top:4px}.rs-version-changes{padding-left:20px;overflow-wrap:anywhere}.rs-version-changes li{margin-bottom:7px}.rs-version-current{color:#267d43;font-weight:bold}.rs-version-current .fa,.rs-version-notice .fa{margin-right:6px}.rs-version-notice{color:#245f8a;font-weight:bold}</style>';
         return $html;
     }
 
