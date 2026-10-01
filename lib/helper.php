@@ -1651,6 +1651,7 @@ function rs_mail_fallback($to, $subject, $body) {
 function rs_adminNavTabs($modulelink, $currentAction)
 {
     $tabs = [
+        'index' => ['label' => 'Overview', 'icon' => 'fa-home'],
         'customers' => ['label' => 'Manage Users', 'icon' => 'fa-users'],
         'servers' => ['label' => 'Manage Servers', 'icon' => 'fa-server'],
         'pendingorders' => ['label' => 'Pending Orders', 'icon' => 'fa-shopping-cart'],

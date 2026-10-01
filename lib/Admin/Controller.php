@@ -2,6 +2,8 @@
 
 namespace WHMCS\Module\Addon\rspanel\Admin;
 
+require_once __DIR__ . '/SetupStatus.php';
+
 use WHMCS\Database\Capsule;
 /**
  * Admin Area Controller
@@ -10,22 +12,55 @@ class Controller{
 
     public function index($vars)
     {
-        // Get common module parameters
         $modulelink = $vars['modulelink'];
-        $version = $vars['version'];
-        $LANG = $vars['_lang'];
-
-        return <<<EOF
-
-            <h2>Manage</h2>
-EOF
-            . rs_adminNavTabs($modulelink, 'index')
-            . <<<EOF
-            <div class="alert alert-info">
-                Welcome to the ReliableSite Dedicated Server Reseller module. Use the tabs above to manage your users, servers, null routes, DDoS history, and products.
-            </div>
-
-        EOF;
+        // Local checks only: dashboard rendering must not refresh tokens or call the inventory API.
+        $key = Capsule::table('tbladdonmodules')->where('module', 'rspanel')->where('setting', 'apiKey')->value('value');
+        $groupId = (int) rsGetSettings('import_package_group');
+        $groupExists = $groupId > 0 && Capsule::table('tblproductgroups')->where('id', $groupId)->exists();
+        $currencyIds = array_values(array_unique(array_filter(array_map('intval', explode(',', (string) rsGetSettings('import_currency_code'))))));
+        $validRateCount = $currencyIds ? Capsule::table('tblcurrencies')->whereIn('id', $currencyIds)->where('rate', '>', 0)->count() : 0;
+        $currenciesValid = SetupStatus::currenciesReady(
+            count($currencyIds),
+            $validRateCount,
+            Capsule::table('tblcurrencies')->where('code', 'USD')->where('rate', '>', 0)->exists()
+        );
+        $status = SetupStatus::assess([
+            'api_key' => trim((string) $key) !== '',
+            'group_exists' => $groupExists,
+            'margin' => rsGetSettings('import_profit_margin'),
+            'currencies_valid' => $currenciesValid,
+            'style' => rsGetSettings('import_config_style'),
+            'product_count' => Capsule::table('mod_reliablesite_sync')->join('tblproducts', 'tblproducts.id', '=', 'mod_reliablesite_sync.product_id')->count(),
+        ]);
+        // Per-product last_sync is only set on creation; the sync log records each completed run.
+        $latestLog = Capsule::table('mod_reliablesite_sync_logs')->orderBy('id', 'desc')->first(['date', 'log']);
+        $sync = SetupStatus::syncResult($latestLog ? $latestLog->date : 0, $latestLog ? $latestLog->log : '');
+        $base = htmlspecialchars($modulelink, ENT_QUOTES, 'UTF-8');
+        $catalog = $base . '&amp;action=products';
+        $html = rs_adminNavTabs($modulelink, 'index');
+        $html .= '<div class="rs-setup"><h2>Get ready to sell</h2><p>Follow these steps to publish and maintain your ReliableSite catalog.</p><ol class="rs-setup-steps">';
+        $steps = [
+            ['API key', $status['api'], 'Add your API key in WHMCS Addon Modules settings.', 'configaddonmods.php'],
+            ['Product group', $status['group'], 'Choose where imported servers appear.', $catalog . '#import_package_group'],
+            ['Pricing and currencies', $status['pricing'] && $status['currencies'] && $status['style'], 'Set a margin, select currencies, ensure USD has an exchange rate in WHMCS, and choose an option style.', $catalog . '#import_profit_margin'],
+            ['Import products', $status['imported'], 'Save catalog settings, review exclusions, then run the first sync.', $base . '&amp;action=syncmanually'],
+        ];
+        foreach ($steps as $step) {
+            $html .= '<li>' . SetupStatus::statusMark($step[1]) . '<span class="rs-setup-state">' . ($step[1] ? 'Ready' : 'Needs attention') . '</span><strong>' . htmlspecialchars($step[0], ENT_QUOTES, 'UTF-8') . '</strong><p>' . htmlspecialchars($step[2], ENT_QUOTES, 'UTF-8') . '</p><a href="' . $step[3] . '">' . ($step[1] ? 'Review' : 'Continue') . ' &rarr;</a></li>';
+        }
+        $html .= '</ol><div class="rs-overview-panels"><section class="rs-overview-card"><h3><i class="fa fa-heartbeat" aria-hidden="true"></i> Catalog health</h3>';
+        $html .= '<p><strong>' . (int) $status['product_count'] . '</strong> imported products</p>';
+        if ($sync['state'] === 'completed') {
+            $html .= '<p><strong>Latest sync completed</strong> ' . htmlspecialchars(date('Y-m-d H:i T', $sync['date']), ENT_QUOTES, 'UTF-8') . '</p>';
+        } elseif ($sync['state'] === 'failed') {
+            $html .= '<p><strong>Latest sync needs attention</strong> (' . htmlspecialchars(date('Y-m-d H:i T', $sync['date']), ENT_QUOTES, 'UTF-8') . '). <a href="' . $base . '&amp;action=viewlogs">View logs</a>.</p>';
+        } else {
+            $html .= '<p><strong>No sync recorded yet.</strong> Run the first import to populate the catalog.</p>';
+        }
+        $html .= '<p class="rs-card-note">Automated sync requires a server cron job; a saved schedule does not confirm it is running.</p><a href="' . $catalog . '#sync_cron_frequency">View sync setup &rarr;</a></section>';
+        $html .= '<section class="rs-overview-card"><h3><i class="fa fa-arrow-circle-up" aria-hidden="true"></i> Module upgrades</h3><p><strong>Upgrade detection coming soon</strong></p><p class="rs-card-note">Available versions and their changelogs will appear here once detection is implemented. This panel does not check for updates yet.</p></section></div></div>';
+        $html .= '<style>.rs-setup{max-width:1100px}.rs-setup-steps,.rs-overview-panels{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;padding:0}.rs-setup-steps{list-style:none}.rs-setup-steps li,.rs-overview-card{border:1px solid #ddd;border-radius:5px;padding:18px;background:#fff;min-width:0}.rs-setup-steps li{position:relative}.rs-setup-check{position:absolute;top:16px;right:16px;display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:50%;background:#258247;color:#fff;font-size:13px}.rs-setup-steps li p{min-height:55px}.rs-setup-state{display:block;font-size:12px;text-transform:uppercase;font-weight:bold;color:#355d72;margin-bottom:8px;padding-right:30px}.rs-overview-panels{grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));margin-top:16px}.rs-overview-card h3{font-size:17px;margin:0 0 18px;color:#333}.rs-overview-card h3 .fa{margin-right:8px;color:#355d72}.rs-overview-card p{margin:0 0 12px}.rs-overview-card .rs-card-note{color:#555}.rs-overview-card a{display:inline-block;margin-top:4px}</style>';
+        return $html;
     }
 
     public function customers($vars)
@@ -96,7 +131,7 @@ EOF
             <p>
                 <?php echo rs_adminNavTabs($modulelink, 'customers'); ?>
             </p>
-            <h2>Add Customer (ReliableSite)</h2>
+            <h2>Add ReliableSite user</h2>
             <form id="rsAddCustomer" method="post" action="<?php echo $modulelink ?>&action=addcustomer">
                 <table class="form" width="100%">
                     <tbody>
@@ -117,7 +152,7 @@ EOF
                     </tbody>
                 </table>
                 <div class="btn-container">
-                    <input type="submit" id="btnAddCusomer" value="Add Customer" class="btn btn-primary">
+                    <input type="submit" id="btnAddCusomer" value="Add ReliableSite user" class="btn btn-primary">
                 </div>
             </form>
             <script type="text/javascript">
@@ -169,7 +204,7 @@ EOF
                 });
             </script>
 
-            <h2>ReliableSite Customers</h2>
+            <h2>ReliableSite users</h2>
 
             <form method="POST" action="<?php echo $pageLink; ?>">
                 <table class="form" width="100%">
@@ -204,9 +239,9 @@ EOF
                     <thead>
                         <tr>
                             <th>#</th>
-                            <th>User Name</th>
+                            <th>ReliableSite user</th>
                             <th>Email</th>
-                            <th>WHMCS User</th>
+                            <th>WHMCS client</th>
                             <th></th>
                         </tr>
                     </thead>
@@ -228,7 +263,7 @@ EOF
                                                 ?>
                                         </td>
                                         <td class="text-center">
-                                            <?php echo '<a href="'.$modulelink.'&action=managecustomer&rsuid='.$customerData['rsUserId'].'" class="btn btn-primary btn-sm">'.$LANG['manageServer.Label'].'</a>'; ?>
+                                            <?php echo '<a href="'.$modulelink.'&action=managecustomer&rsuid='.$customerData['rsUserId'].'" class="btn btn-primary btn-sm">Manage user</a>'; ?>
                                             <?php echo '<a href="javascript:deleteUser('.$customerData['rsUserId'].',\''.$customerData['rsUserName'].'\')" class="btn btn-primary btn-sm">Delete</a>'; ?>
                                         </td>
                                     </tr>
@@ -777,7 +812,7 @@ EOF
                 ?>
 
 
-                <h2>ReliableSite Servers</h2>
+                <h2>Manage servers</h2>
                 <form method="POST" action="<?php echo $pageLink; ?>">
                     <table class="form" width="100%">
                         <tbody>
@@ -806,7 +841,7 @@ EOF
                     <thead>
                         <tr>
                             <th><?php echo $LANG['serverName.Label']; ?></th>
-                            <th>Order#</th>
+                            <th>WHMCS service #</th>
                             <th><?php echo $LANG['productName.Label']; ?></th>
                             <th><?php echo $LANG['customer.Label']; ?></th>
                             <th></th>
@@ -945,14 +980,14 @@ EOF
 
             <h2>Pending Orders</h2>
             <div class="alert alert-info">
-                Services below were ordered in WHMCS but do not yet have a ReliableSite server.
-                Use <strong>Create Order</strong> to submit the equivalent order to your ReliableSite
-                account via the Order API, or <strong>Assign Server</strong> to attach a server you
-                already hold in inventory (no Order API order is placed).
-                A service stays here until a server is assigned &mdash; once an order is submitted it
-                is marked <strong>Order Submitted</strong> but remains until you assign the server.
+                <strong>WHMCS services without assigned servers appear below.</strong>
+                <ul style="margin:8px 0 0;padding-left:20px;">
+                    <li><strong>Place ReliableSite order</strong> submits a new order to your ReliableSite account.</li>
+                    <li><strong>Assign existing server</strong> attaches one already in your inventory; it does not place an order.</li>
+                    <li>A submitted order remains here until a server is assigned to the WHMCS service.</li>
+                </ul>
                 <?php if(empty($defaultPaymentMethod)){ ?>
-                    <br><em>Tip: set a default payment method under Products / Settings to pre-fill it here.</em>
+                    <p style="margin:8px 0 0;">Tip: set a default payment method under Products / Settings to pre-fill it here.</p>
                 <?php } ?>
             </div>
 
@@ -963,7 +998,7 @@ EOF
                         <th>Product</th>
                         <th>Hostname</th>
                         <th>Customer</th>
-                        <th class="text-center">RS Customer</th>
+                        <th class="text-center">ReliableSite user</th>
                         <th>Billing Cycle</th>
                         <th class="text-center">Status</th>
                         <th></th>
@@ -971,7 +1006,7 @@ EOF
                 </thead>
                 <tbody>
                     <?php if($pending->isEmpty()){ ?>
-                        <tr><td colspan="8" class="text-center">No pending orders. All autorelease services have a server assigned or submitted.</td></tr>
+                        <tr><td colspan="8" class="text-center">No services are awaiting server assignment.</td></tr>
                     <?php } ?>
                     <?php foreach($pending as $row){
                         $custName = trim($row->firstname . ' ' . $row->lastname);
@@ -999,9 +1034,9 @@ EOF
                             </td>
                             <td class="text-center">
                                 <?php if($hasRsCustomer){ ?>
-                                    <i class="fa fa-check text-success" title="Linked: <?php echo htmlspecialchars($row->rsUserName); ?>"></i>
+                                    <span title="Linked: <?php echo htmlspecialchars($row->rsUserName, ENT_QUOTES); ?>"><i class="fa fa-check text-success" aria-hidden="true"></i> Linked</span>
                                 <?php } else { ?>
-                                    <i class="fa fa-times text-muted" title="No ReliableSite customer linked yet — one is created automatically when you assign a server."></i>
+                                    <span title="One is created automatically when you assign a server."><i class="fa fa-times text-muted" aria-hidden="true"></i> Not linked</span>
                                 <?php } ?>
                             </td>
                             <td><?php echo htmlspecialchars($row->billingcycle); ?></td>
@@ -1026,7 +1061,7 @@ EOF
                                     data-billing="<?php echo htmlspecialchars($row->billingcycle, ENT_QUOTES); ?>"
                                     data-hostname="<?php echo htmlspecialchars($row->domain, ENT_QUOTES); ?>"
                                     <?php if(!$isSynced){ echo 'disabled title="Product not synced"'; } elseif($alreadySubmitted){ echo 'disabled title="Order already submitted — awaiting server assignment"'; } ?>>
-                                    <i class="fa fa-paper-plane"></i> <?php echo $alreadySubmitted ? 'Order Submitted' : $LANG['createOrder.Label']; ?>
+                                    <i class="fa fa-paper-plane"></i> <?php echo $alreadySubmitted ? 'Order Submitted' : 'Place ReliableSite order'; ?>
                                 </button>
                                 <button type="button" class="btn btn-primary btn-sm rs-assign-server"
                                     data-hostingid="<?php echo $row->hostingId; ?>"
@@ -1045,7 +1080,7 @@ EOF
                     <div class="modal-content panel panel-primary">
                         <div class="modal-header panel-heading">
                             <button type="button" class="close" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>
-                            <h4 class="modal-title">Create Order via Order API</h4>
+                            <h4 class="modal-title">Place ReliableSite order</h4>
                         </div>
                         <form id="rsCreateOrderForm" method="post" action="<?php echo $modulelink ?>&action=createorder">
                             <div class="modal-body panel-body">
@@ -1075,7 +1110,7 @@ EOF
                             </div>
                             <div class="modal-footer panel-footer">
                                 <button type="button" class="btn btn-default" data-dismiss="modal">Cancel</button>
-                                <button type="submit" class="btn btn-success" id="btnCreateOrder"><i class="fa fa-paper-plane"></i> Create Order</button>
+                                <button type="submit" class="btn btn-success" id="btnCreateOrder"><i class="fa fa-paper-plane"></i> Place order</button>
                             </div>
                         </form>
                     </div>
@@ -4042,10 +4077,22 @@ EOF
 
             ?>
             <?php echo rs_adminNavTabs($modulelink, 'products'); ?>
-
+            <div class="panel panel-info" id="catalog-setup">
+                <div class="panel-heading"><h3 class="panel-title">Set up your catalog</h3></div>
+                <div class="panel-body">
+                    <p>Work through these steps in order. Nothing is imported until you run a sync.</p>
+                    <ol>
+                        <li>Choose a <a href="#import_package_group">product group</a> (or <a href="configproductgroups.php">create one in WHMCS</a>).</li>
+                        <li>Set your <a href="#import_profit_margin">server margin</a>, <a href="#import_currency_section">currencies</a>, and <a href="#import_config_style_section">option style</a>. WHMCS also needs a USD currency with an exchange rate.</li>
+                        <li>Optionally review <a href="#productExclusionsBody">product exclusions</a>, then save all settings together.</li>
+                        <li>Open <a href="<?php echo htmlspecialchars($modulelink, ENT_QUOTES, 'UTF-8'); ?>&amp;action=syncmanually">Manual Sync</a> to run your first import.</li>
+                        <li>Copy the <a href="#sync_cron_frequency">cron command</a> to your server so stock and prices stay current.</li>
+                    </ol>
+                </div>
+            </div>
             <div class="row">
                 <div class="col-md-6">
-                    <h2><i class="fa fa-download"></i> ReliableSite Import Product</h2>
+                    <h2><i class="fa fa-download"></i> Catalog settings</h2>
                 </div>
                 <div class="col-md-6 text-right">
                     <a class="btn btn-default" href="<?php echo $modulelink ?>&action=viewlogs">
@@ -4168,7 +4215,7 @@ EOF
                 <!-- Currency & Display Section -->
                 <div class="row">
                     <div class="col-md-6">
-                        <div class="panel panel-default">
+                        <div class="panel panel-default" id="import_currency_section">
                             <div class="panel-heading">
                                 <h4 class="panel-title"><i class="fa fa-usd"></i> Currency Settings</h4>
                             </div>
@@ -4188,7 +4235,7 @@ EOF
                         </div>
                     </div>
                     <div class="col-md-6">
-                        <div class="panel panel-default">
+                        <div class="panel panel-default" id="import_config_style_section">
                             <div class="panel-heading">
                                 <h4 class="panel-title"><i class="fa fa-list"></i> Display Options</h4>
                             </div>
@@ -4216,7 +4263,7 @@ EOF
                     <div class="col-md-12">
                         <div class="panel panel-default">
                             <div class="panel-heading">
-                                <h4 class="panel-title"><i class="fa fa-paper-plane"></i> Order API</h4>
+                                <h4 class="panel-title"><i class="fa fa-paper-plane"></i> Order payment preference</h4>
                             </div>
                             <div class="panel-body">
                                 <div class="form-group mb-0">
@@ -4332,6 +4379,7 @@ EOF
                                 </h4>
                             </div>
                             <div class="panel-body collapse" id="productExclusionsBody">
+                                <p>Checked products are excluded from import. Uncheck a product to include it on the next sync.</p>
                                 <div class="table-toolbar mb-3">
                                     <div class="row">
                                         <div class="col-md-6">
@@ -4355,7 +4403,7 @@ EOF
                                         <thead>
                                             <tr>
                                                 <th class="text-center" style="width: 40px;">
-                                                    <input type="checkbox" id="chkAllProduct">
+                                                    <input type="checkbox" id="chkAllProduct" aria-label="Select all products for exclusion">
                                                 </th>
                                                 <th style="width: 50px;">#</th>
                                                 <th>Product Name</th>
@@ -4693,27 +4741,23 @@ EOF
             <?php echo rs_adminNavTabs($modulelink, 'products'); ?>
             <div class="row">
                 <div class="col-lg-6">
-                    <h2>ReliableSite Sync Product</h2>
+                    <h2>Run product sync</h2>
                 </div>
                 <div class="col-lg-6 text-right">
-                    <a class="btn btn-primary" href="<?php echo $modulelink ?>&action=products"">Import Setting</a>
-                    <a class="btn btn-primary" href="<?php echo $modulelink ?>&action=viewlogs">Logs</a>
+                    <a class="btn btn-default" href="<?php echo htmlspecialchars($modulelink, ENT_QUOTES, 'UTF-8'); ?>&amp;action=products">Products / Settings</a>
+                    <a class="btn btn-default" href="<?php echo htmlspecialchars($modulelink, ENT_QUOTES, 'UTF-8'); ?>&amp;action=viewlogs">Sync logs</a>
                 </div>
             </div>
             <div class="alert alert-warning">
-                <strong>Warning!</strong> Syncing may take 30 minutes or longer. Please, don't close or reload the page.
+                <strong>Allow time for this run.</strong> A sync may take 30 minutes or longer. Keep this page open until the result appears; do not reload or submit it twice.
             </div>
             <form method="post" action="<?php echo $modulelink ?>&action=syncmanually&sync=yes">
-                <table class="form" width="100%">
-                    <tbody>
-                        <tr>
-                            <td class="fieldlabel" width="175">Sync products manually</td>
-                            <td class="fieldarea">
-                               <input class="btn btn-danger" type="submit" value="Execute">
-                            </td>
-                        </tr>
-                    <tbody>
-                </table>
+                <div class="panel panel-default">
+                    <div class="panel-body">
+                        <p>Update imported products, stock, pricing, and configurable options from ReliableSite now. Automated syncs use the schedule configured in Products / Settings.</p>
+                        <button class="btn btn-primary" type="submit">Run sync</button>
+                    </div>
+                </div>
             </form>
             <?php
             if(!empty($log)){
@@ -4741,11 +4785,11 @@ EOF
             <?php echo rs_adminNavTabs($modulelink, 'products'); ?>
             <div class="row">
                 <div class="col-lg-6">
-                    <h2>ReliableSite Sync Logs</h2>
+                    <h2>Sync logs</h2>
                 </div>
                 <div class="col-lg-6 text-right">
-                    <a class="btn btn-primary" href="<?php echo $modulelink ?>&action=products">Import Setting</a>
-                    <a class="btn btn-primary" href="<?php echo $modulelink ?>&action=syncmanually">Manual Sync </a>
+                    <a class="btn btn-default" href="<?php echo htmlspecialchars($modulelink, ENT_QUOTES, 'UTF-8'); ?>&amp;action=products">Products / Settings</a>
+                    <a class="btn btn-default" href="<?php echo htmlspecialchars($modulelink, ENT_QUOTES, 'UTF-8'); ?>&amp;action=syncmanually">Run product sync</a>
                 </div>
             </div>
 
@@ -4764,7 +4808,7 @@ EOF
                     ?>
                     <tr>
                         <td><?php echo date('Y-m-d H:i:s', $log->date) ?></td>
-                        <td><input type="button" class="btn btn-default" value="Show Log" onclick="showLog(<?php echo $log->id ?>);" /></td>
+                        <td><button type="button" class="btn btn-default" aria-expanded="false" onclick="showLog(<?php echo (int) $log->id ?>, this);">Show details</button></td>
                     </tr>
                         <tr id="log-<?php echo $log->id ?>" style="display:none;">
                             <td colspan="2"><pre><?php echo $log->log ?></pre>
@@ -4784,8 +4828,12 @@ EOF
                 </tbody>
             </table>
             <script>
-                function showLog(id) {
-                    $('#log-' + id).toggle();
+                function showLog(id, button) {
+                    var details = $('#log-' + id);
+                    details.toggle();
+                    var visible = details.is(':visible');
+                    button.textContent = visible ? 'Hide details' : 'Show details';
+                    button.setAttribute('aria-expanded', visible ? 'true' : 'false');
                 }
             </script>
 

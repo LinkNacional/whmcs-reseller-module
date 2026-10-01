@@ -1,0 +1,11 @@
+# v6.9
+
+Changes since v6.8:
+
+- Added an Overview checklist showing API-key presence, catalog setup, imported-product count, and the latest sync result.
+- Added a guided catalog setup outline and clarified product-exclusion controls.
+- Added a reserved Module upgrades panel. Upgrade detection and changelog retrieval are not implemented yet.
+- Clarified wording and actions across catalog settings, manual sync, sync logs, users, servers, and pending orders.
+- Made sync log details toggle between Show and Hide, and corrected the WHMCS service identifier label.
+
+Automated inventory sync still requires a separately installed server cron job; a saved schedule in the addon does not install one.

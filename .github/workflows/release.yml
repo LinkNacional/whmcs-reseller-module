@@ -28,4 +28,5 @@ jobs:
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
+          body_path: docs/CHANGELOG.md
           files: ReliableSite-WHMCS-Reseller-${{ steps.version.outputs.VERSION }}.zip
