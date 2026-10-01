@@ -37,6 +37,15 @@ class VersionManifestTests(unittest.TestCase):
         result = self.run_script('v6.9', '# v6.9\n- Current.\n# v6.8\n- Old.\n')
         self.assertNotEqual(result.returncode, 0)
 
+    def test_v610_includes_previous_admin_changes_and_manifest_deployment(self):
+        changelog = SCRIPT.parents[1] / 'docs' / 'CHANGELOG.md'
+        result = subprocess.run(['python3', str(SCRIPT), 'v6.10', str(changelog)], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        changes = json.loads(result.stdout)['changes']
+        self.assertTrue(any('Overview checklist' in change for change in changes))
+        self.assertTrue(any('guided catalog setup' in change for change in changes))
+        self.assertTrue(any('version manifest' in change for change in changes))
+
 
 if __name__ == '__main__':
     unittest.main()
