@@ -83,10 +83,23 @@ class VersionFeed
         } else {
             $html .= '<p class="rs-card-note">This installation is newer than the published version.</p>';
         }
-        $html .= '<h4>Latest changelog</h4><ul class="rs-version-changes">';
+        return $html . '<a href="#rsChangelogModal" data-toggle="modal" data-target="#rsChangelogModal">View changelog &rarr;</a>';
+    }
+
+    public static function renderModal($feed)
+    {
+        if ($feed === null) {
+            return '';
+        }
+        $escape = function ($text) { return htmlspecialchars((string) $text, ENT_QUOTES, 'UTF-8'); };
+        $html = '<div class="modal fade rs-changelog-modal" id="rsChangelogModal" tabindex="-1" role="dialog" aria-labelledby="rsChangelogTitle" aria-hidden="true">'
+            . '<div class="modal-dialog" role="document"><div class="modal-content">'
+            . '<div class="modal-header"><button type="button" class="close" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>'
+            . '<h4 class="modal-title" id="rsChangelogTitle">Latest changelog — v' . $escape($feed['version']) . '</h4></div>'
+            . '<div class="modal-body"><ul class="rs-version-changes">';
         foreach ($feed['changes'] as $change) {
             $html .= '<li>' . $escape($change) . '</li>';
         }
-        return $html . '</ul>';
+        return $html . '</ul></div><div class="modal-footer"><button type="button" class="btn btn-default" data-dismiss="modal">Close</button></div></div></div></div>';
     }
 }

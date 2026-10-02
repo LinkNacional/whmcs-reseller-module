@@ -52,4 +52,10 @@ foreach (['2026-11-02 00:00:30', '2026-11-01 18:00:30', '2026-11-01 12:00:30', '
     $sixHourAcrossDst[] = ['date' => (new DateTimeImmutable($wallTime, $zone))->getTimestamp(), 'log' => 'Sync finished.'];
 }
 check(SetupStatus::cronEvidence($sixHourAcrossDst, '0 */6 * * *', $sixHourAcrossDst[0]['date'] + 50, 'America/New_York'), 'six-hour cron survives DST transition');
-print "admin setup status: 26 cases passed\n";
+$activeIndicator = SetupStatus::cronIndicator(true);
+check(strpos($activeIndicator, 'rs-health-check') !== false && strpos($activeIndicator, 'fa-check') !== false, 'active sync has green checkmark tag');
+check(strpos($activeIndicator, '<details') !== false && strpos($activeIndicator, 'rs-health-tooltip') !== false, 'explanation lives in accessible disclosure');
+check(strpos($activeIndicator, 'Four consecutive successful intervals match the configured schedule.') !== false, 'existing positive explanation preserved');
+$inactiveIndicator = SetupStatus::cronIndicator(false);
+check(strpos($inactiveIndicator, 'rs-health-check') === false && strpos($inactiveIndicator, 'Recurring sync not yet confirmed.') !== false, 'unconfirmed sync has no green check');
+print "admin setup status: 30 cases passed\n";

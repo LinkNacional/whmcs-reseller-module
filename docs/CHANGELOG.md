@@ -1,4 +1,4 @@
-# v6.11
+# v6.12
 
 Changes since v6.8 (including the v6.9 admin updates):
 

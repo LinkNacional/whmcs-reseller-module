@@ -5,6 +5,19 @@ namespace WHMCS\Module\Addon\rspanel\Admin;
 /** Read-only setup assessment; never exchanges credentials or runs a sync. */
 class SetupStatus
 {
+    public static function cronIndicator($active)
+    {
+        $message = $active
+            ? 'Four consecutive successful intervals match the configured schedule. This suggests automation is active; it does not verify the server cron configuration directly.'
+            : 'Recurring sync not yet confirmed. Four consecutive successful intervals are needed to show an active schedule.';
+        $icon = $active
+            ? '<span class="rs-health-check" role="img" aria-label="Recurring sync observed"><i class="fa fa-check" aria-hidden="true"></i></span>'
+            : '<span class="rs-health-pending" role="img" aria-label="Recurring sync not yet confirmed"><i class="fa fa-clock-o" aria-hidden="true"></i></span>';
+        return '<div class="rs-health-indicator">' . $icon
+            . '<details class="rs-health-help"><summary aria-label="About recurring sync status" title="About recurring sync status"><i class="fa fa-info-circle" aria-hidden="true"></i></summary>'
+            . '<div class="rs-health-tooltip" role="note">' . $message . '</div></details></div>';
+    }
+
     /** Four consecutive successful intervals are evidence of recurring sync, not proof of cron installation. */
     public static function cronEvidence(array $runs, $frequency, $now, $timezone = null)
     {

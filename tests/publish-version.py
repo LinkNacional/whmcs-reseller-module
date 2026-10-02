@@ -37,9 +37,9 @@ class VersionManifestTests(unittest.TestCase):
         result = self.run_script('v6.9', '# v6.9\n- Current.\n# v6.8\n- Old.\n')
         self.assertNotEqual(result.returncode, 0)
 
-    def test_v611_preserves_client_facing_changes_without_deployment_note(self):
+    def test_v612_preserves_client_facing_changes_without_deployment_note(self):
         changelog = SCRIPT.parents[1] / 'docs' / 'CHANGELOG.md'
-        result = subprocess.run(['python3', str(SCRIPT), 'v6.11', str(changelog)], capture_output=True, text=True)
+        result = subprocess.run(['python3', str(SCRIPT), 'v6.12', str(changelog)], capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
         changes = json.loads(result.stdout)['changes']
         self.assertTrue(any('Overview checklist' in change for change in changes))
