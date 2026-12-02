@@ -8,6 +8,52 @@
     var RS = window.RSPanel = window.RSPanel || {};
     RS.tabData = RS.tabData || {};
 
+    /* ---- CSRF: attach the session token to every POST ------------------ */
+    $.ajaxPrefilter(function (o) {
+        var token = RS.csrf || '';
+        if (!token || (o.type || '').toUpperCase() !== 'POST') { return; }
+        if (o.data instanceof FormData) { o.data.append('csrf_token', token); }
+        else if (typeof o.data === 'string') { o.data += (o.data ? '&' : '') + 'csrf_token=' + encodeURIComponent(token); }
+        else { o.data = o.data || {}; o.data.csrf_token = token; }
+    });
+
+    /* ---- Root password reveal (fetched on demand, never in page HTML) -- */
+    $(document).on('click', '#rsShowKvmPassword', function () {
+        var $b = $(this), $s = $('#rsKvmPasswordValue');
+        if ($b.data('loading')) { return; }
+        if ($s.data('loaded') === 1) { $s.text('\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022'); $s.data('loaded', 0); $b.text('Show'); return; }
+        $b.data('loading', 1).prop('disabled', true);
+        RS.post('getkvmpassword', {}).done(function (r) {
+            if (r && r.success && typeof r.password === 'string') {
+                $s.text(r.password); $s.data('loaded', 1); $b.text('Hide');
+            } else {
+                RS.toast('danger', (r && r.errors && r.errors[0]) || 'Could not load the KVM password.');
+            }
+        }).fail(function () {
+            RS.toast('danger', 'Could not load the KVM password.');
+        }).always(function () {
+            $b.data('loading', 0).prop('disabled', false);
+        });
+    });
+
+    $(document).on('click', '#rsShowPassword', function () {
+        var $b = $(this), $s = $('#rsPasswordValue');
+        if ($b.data('loading')) { return; }
+        if ($s.data('loaded') === 1) { $s.text('\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022'); $s.data('loaded', 0); $b.text('Show'); return; }
+        $b.data('loading', 1).prop('disabled', true);
+        RS.post('getserverpassword', {}).done(function (r) {
+            if (r && r.success && typeof r.password === 'string') {
+                $s.text(r.password); $s.data('loaded', 1); $b.text('Hide');
+            } else {
+                RS.toast('danger', (r && r.errors && r.errors[0]) || 'Could not load the password.');
+            }
+        }).fail(function () {
+            RS.toast('danger', 'Could not load the password.');
+        }).always(function () {
+            $b.data('loading', 0).prop('disabled', false);
+        });
+    });
+
     /* ---- URL helpers -------------------------------------------------- */
     function actionUrl(action) {
         return RS.modulelink + '&sid=' + encodeURIComponent(RS.sid) + '&action=' + encodeURIComponent(action);
@@ -25,7 +71,9 @@
 
     /* ---- AJAX --------------------------------------------------------- */
     RS.post = function (action, data) {
-        return $.ajax({ url: actionUrl(action), method: 'post', dataType: 'json', data: data || {} });
+        data = data || {};
+        if (RS.csrf) { data.csrf_token = RS.csrf; }
+        return $.ajax({ url: actionUrl(action), method: 'post', dataType: 'json', data: data });
     };
 
     /* ---- Button busy state ------------------------------------------- */

@@ -45,6 +45,7 @@ class Controller{
             'vars' => array(
                 'modulelink' => $modulelink,
                 'sid' => $vars['sid'],
+                'csrfToken' => rs_csrf_token(),
                 'error' => $error,
                 'serverName' => $serverName,
             ),
@@ -77,6 +78,8 @@ class Controller{
 
             if($getServerResp['success'] == true){
                 $serverDetail = $getServerResp['data']['server'];
+                $hasPassword = !empty($serverDetail['password']);
+                unset($serverDetail['password']);
                 $ipAddressList = $getServerResp['data']['ipAddressList'];
             }
             else{
@@ -96,6 +99,7 @@ class Controller{
                 'sid' => $vars['sid'],
                 'error' => $error,
                 'serverDetail' => $serverDetail,
+                'hasPassword' => isset($hasPassword) ? $hasPassword : false,
                 'ipAddressList' => $ipAddressList
             ),
         );
@@ -219,6 +223,8 @@ class Controller{
 
         if($getKVMResp['success'] == true){
             $kvmDetails = $getKVMResp['data'];
+            $hasKvmPassword = !empty($kvmDetails['kvM_Password']);
+            unset($kvmDetails['kvM_Password']);
 
             //get IPMI Sessions
             $getIPMISessionResp = $apiObj->GetIPMISessions($order->rsServerId);
@@ -252,6 +258,7 @@ class Controller{
                 'instantKvmUrl' => rs_instant_kvm_link('client', $serviceId),
                 'yourIP' => $yourIP,
                 'kvmDetails' => $kvmDetails,
+                'hasKvmPassword' => isset($hasKvmPassword) ? $hasKvmPassword : false,
                 'IPMISessions' => $IPMISessions
             ),
         );

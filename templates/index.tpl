@@ -79,5 +79,6 @@
     window.RSPanel = window.RSPanel || {};
     window.RSPanel.modulelink = "{$modulelink}";
     window.RSPanel.sid = "{$sid}";
+    window.RSPanel.csrf = "{$csrfToken|escape:'javascript'}";
 </script>
 {/if}

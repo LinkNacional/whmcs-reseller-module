@@ -412,6 +412,22 @@ class reliableSiteAPI{
     const DEFAULT_CONNECT_TIMEOUT = 5;
     const DEFAULT_READ_TIMEOUT = 12;
 
+    /** Mask credentials before they reach the WHMCS module log. */
+    private function maskSensitive($data)
+    {
+        if (!is_array($data)) {
+            return $data;
+        }
+        foreach ($data as $key => $value) {
+            if (is_array($value)) {
+                $data[$key] = $this->maskSensitive($value);
+            } elseif (preg_match('/pass(word)?|api.?key|token|secret|cvv/i', (string) $key)) {
+                $data[$key] = '***';
+            }
+        }
+        return $data;
+    }
+
     private function callAPI($endPoint, $request = [], $method = 'GET', $json = false, $timeout = null){
 
 
@@ -452,7 +468,8 @@ class reliableSiteAPI{
             $ch = curl_init($url);
             curl_setopt($ch, CURLOPT_HTTPHEADER, $headers);
             curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-            curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
+            curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
+            curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
             curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, self::DEFAULT_CONNECT_TIMEOUT);
             curl_setopt($ch, CURLOPT_TIMEOUT, $readTimeout);
             if($method == 'POST'){
@@ -490,7 +507,7 @@ class reliableSiteAPI{
                 logModuleCall(
                     'ReliableSite',
                     $endPoint,
-                    $request,
+                    $this->maskSensitive($request),
                     array_merge($response, ['curlError' => $curlErrMsg, 'curlErrNo' => $curlErrNo])
                 );
 
@@ -515,7 +532,7 @@ class reliableSiteAPI{
                 logModuleCall(
                     'ReliableSite',
                     $endPoint,
-                    $request,
+                    $this->maskSensitive($request),
                     $response
                 );
 
@@ -525,7 +542,7 @@ class reliableSiteAPI{
                 logModuleCall(
                     'ReliableSite',
                     $endPoint,
-                    $request,
+                    $this->maskSensitive($request),
                     $parsedResponse
                 );
 
@@ -553,7 +570,7 @@ class reliableSiteAPI{
                 logModuleCall(
                     'ReliableSite',
                     $endPoint,
-                    $request,
+                    $this->maskSensitive($request),
                     $parsedResponse
                 );
             }

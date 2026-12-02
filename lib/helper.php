@@ -1000,12 +1000,15 @@ function rs_getAPIToken(){
         if($apiTokenExpiry < $gmtTimeStamp){
 
             $url = 'https://dedicated-servers.reliablesite.dev/v2/Login/Token?ApiKey='.$apiKey;
+            // Never write the API key to the module log.
+            $logUrl = 'https://dedicated-servers.reliablesite.dev/v2/Login/Token?ApiKey=***';
             if(function_exists('curl_version')){
                 $ch = curl_init($url);
                 curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
                 curl_setopt($ch, CURLOPT_POST, 1);
                 curl_setopt($ch, CURLOPT_HTTPHEADER, array('Content-Length: 0'));
-                curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
+                curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
+            curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
 
                 //Execute the cURL request.
                 $curlResponse = curl_exec($ch);
@@ -1023,7 +1026,7 @@ function rs_getAPIToken(){
                     logActivity("ReliableSite: Error in get API Token {$error}");
                     logModuleCall(
                         'ReliableSite',
-                        $url,
+                        $logUrl,
                         null,
                         $response
                     );
@@ -1053,7 +1056,7 @@ function rs_getAPIToken(){
                         logActivity("ReliableSite: Error in get API Token: Invalid API Key");
                         logModuleCall(
                             'ReliableSite',
-                            $url,
+                            $logUrl,
                             null,
                             $response
                         );
@@ -1066,7 +1069,7 @@ function rs_getAPIToken(){
                         logActivity("ReliableSite: Error in get API Token {$response['message']}");
                         logModuleCall(
                             'ReliableSite',
-                            $url,
+                            $logUrl,
                             null,
                             $response
                         );
@@ -1077,7 +1080,7 @@ function rs_getAPIToken(){
                     logActivity("ReliableSite: Error in get API Token: can not parse curl response:".var_export($curlResponse, true));
                     logModuleCall(
                         'ReliableSite',
-                        $url,
+                        $logUrl,
                         null,
                         var_export($curlResponse, true)
                     );
@@ -1094,7 +1097,7 @@ function rs_getAPIToken(){
                 logActivity("ReliableSite: Curl extension is not enabled.");
                 logModuleCall(
                     'ReliableSite',
-                    $url,
+                    $logUrl,
                     null,
                     'Curl extension is not enabled.'
                 );
@@ -1767,4 +1770,50 @@ function rs_ipBelongsToServer($ip, $serverIpAddressList)
         }
     }
     return false;
+}
+
+
+/**
+ * Per-session CSRF token for the reseller module.
+ */
+function rs_csrf_token()
+{
+    if (!isset($_SESSION) || !is_array($_SESSION)) {
+        return '';
+    }
+    if (empty($_SESSION['rspanel_csrf'])) {
+        $_SESSION['rspanel_csrf'] = bin2hex(random_bytes(32));
+    }
+    return $_SESSION['rspanel_csrf'];
+}
+
+function rs_csrf_valid($token = null)
+{
+    $expected = isset($_SESSION['rspanel_csrf']) ? (string) $_SESSION['rspanel_csrf'] : '';
+    if ($token === null) {
+        $token = $_POST['csrf_token'] ?? ($_REQUEST['csrf_token'] ?? '');
+    }
+    return $expected !== '' && is_string($token) && hash_equals($expected, $token);
+}
+
+function rs_csrf_fail_json()
+{
+    if (!headers_sent()) {
+        http_response_code(403);
+        header('Content-Type: application/json');
+    }
+    echo json_encode(['success' => false, 'errors' => ['Session verification failed. Reload the page and try again.']]);
+    exit;
+}
+
+function rs_csrf_admin_script()
+{
+    $token = json_encode(rs_csrf_token());
+    return '<script>(function(w,d){w.RS_CSRF=' . $token . ';var $=w.jQuery;if(!$){return;}'
+        . '$.ajaxPrefilter(function(o,orig,jq){if((o.type||"").toUpperCase()!=="POST"||!w.RS_CSRF){return;}'
+        . 'if(o.data instanceof FormData){o.data.append("csrf_token",w.RS_CSRF);}'
+        . 'else if(typeof o.data==="string"){o.data+=(o.data?"&":"")+"csrf_token="+encodeURIComponent(w.RS_CSRF);}'
+        . 'else {o.data=o.data||{};o.data.csrf_token=w.RS_CSRF;}});'
+        . '$(d).on("submit","form",function(){var f=$(this);if(!f.find("input[name=csrf_token]").length){$("<input type=hidden name=csrf_token>").val(w.RS_CSRF).appendTo(f);}});'
+        . '})(window,document);</script>';
 }

@@ -1,14 +1,14 @@
 {if $featureUnavailable}
-    <div class="alert alert-info">{$errors[0]}</div>
+    <div class="alert alert-info">{$errors[0]|escape:'html'}</div>
 {elseif $errors}
     {foreach from=$errors item=error}
-        <div class="alert alert-danger">{$error}</div>
+        <div class="alert alert-danger">{$error|escape:'html'}</div>
     {/foreach}
 {/if}
 
 {if $allowFlowspec && $serverDetail}
     <dl class="rs-dl">
-        <div><dt>Server Name</dt><dd>{$serverDetail['serverLabel']}</dd></div>
+        <div><dt>Server Name</dt><dd>{$serverDetail['serverLabel']|escape:'html'}</dd></div>
     </dl>
 
     <h5 class="rs-section-title">Assign IP to Profile</h5>
@@ -22,7 +22,7 @@
                 <div><dt>Subnet / IP</dt><dd>
                     <select class="form-control" name="block" id="ddosBlock" style="max-width:320px;">
                         {foreach from=$assignableBlocks item=b}
-                            <option value="{$b['value']}" data-iscidr="{if $b['isCidr']}1{else}0{/if}" data-ipaddressid="{$b['ipAddressId']}" data-datacenter="{$b['dataCenterName']}">{$b['value']}</option>
+                            <option value="{$b['value']|escape:'html'}" data-iscidr="{if $b['isCidr']}1{else}0{/if}" data-ipaddressid="{$b['ipAddressId']}" data-datacenter="{$b['dataCenterName']|escape:'html'}">{$b['value']|escape:'html'}</option>
                         {/foreach}
                     </select>
                     <small class="form-text text-muted">Only subnets/IPs on this server are shown.</small>
@@ -58,14 +58,14 @@
             {foreach from=$p['assignedIps'] item=entry}
                 {assign var=rowCount value=$rowCount+1}
                 <tr>
-                    <td>{$p['name']}</td>
-                    <td>{$entry['ip']}</td>
+                    <td>{$p['name']|escape:'html'}</td>
+                    <td>{$entry['ip']|escape:'html'}</td>
                     <td class="text-center">
                         <form method="post" action="" class="frmRemoveDDoS" style="display:inline;">
                             <input type="hidden" name="dataSourceId" value="{$p['dataSourceId']}">
                             <input type="hidden" name="profileId" value="{$p['profileId']}">
                             <input type="hidden" name="ipId" value="{$entry['ipId']}">
-                            <input type="hidden" name="ipAddress" value="{$entry['ip']}">
+                            <input type="hidden" name="ipAddress" value="{$entry['ip']|escape:'html'}">
                             <button type="submit" class="btn btn-danger btn-sm">
                                 <i class="fas fa-trash"></i> Remove</button>
                         </form>

@@ -354,6 +354,11 @@ function rspanel_output($vars)
 
     $vars['rsid'] = $rsid;
 
+    $rsMutatingAdmin = array('addcustomer','updatecustomer','deletecustomer','assigncustomer','unassigncustomer','assignserver','unassignserver','addnullroute','removenullroute','installos','cancelinstallos','dopoweron','dopoweroff','enablekvm','disablekvm','setmacaddress','updatebackupstorage','setreversedns','assignddosip','removeddosip','saveimportproductsetting','createorder','savebrianchatsetting','brianchat');
+    if (in_array($action, $rsMutatingAdmin, true) && !rs_csrf_valid()) {
+        rs_csrf_fail_json();
+    }
+
     if($action == 'addcustomer'){
         rspanel_add_customer();
     }
@@ -442,6 +447,7 @@ function rspanel_output($vars)
         rspanel_save_brianchat_setting();
     }
     else{
+        echo rs_csrf_admin_script();
         $dispatcher = new AdminDispatcher();
         $response = $dispatcher->dispatch($action, $vars);
         echo $response;
@@ -1337,6 +1343,14 @@ function rspanel_clientarea($vars)
         rspanel_brian_whitelabel_chat();
     }
 
+    header('Cache-Control: no-store, private, max-age=0');
+    header('Pragma: no-cache');
+
+    $rsMutatingClient = array('installos','cancelinstallos','dopoweron','dopoweroff','enablekvm','disablekvm','setmacaddress','updatebackupstorage','setreversedns','assignddosip','removeddosip','getserverpassword','getkvmpassword');
+    if (in_array($action, $rsMutatingClient, true) && !rs_csrf_valid()) {
+        rs_csrf_fail_json();
+    }
+
     $serviceId = (isset($_REQUEST['sid']) ? $_REQUEST['sid'] : 0);
 
     $hasAccess = rspanel_hasUserAccess($serviceId);
@@ -1382,7 +1396,13 @@ function rspanel_clientarea($vars)
         exit;
     }
 
-    if($action == 'installos'){
+    if($action == 'getserverpassword'){
+        rspanel_get_server_password($vars);
+    }
+    else if($action == 'getkvmpassword'){
+        rspanel_get_kvm_password($vars);
+    }
+    else if($action == 'installos'){
         rspanel_installos($vars);
     }
     else if($action == 'cancelinstallos'){
@@ -1477,6 +1497,42 @@ function rspanel_hasUserAccess($serviceId){
     }
 
     return $hasAccess;
+}
+
+function rspanel_get_server_password($vars){
+    $rsServerId = isset($vars['rsid']) ? $vars['rsid'] : 0;
+    if (empty($rsServerId)) {
+        if (!headers_sent()) { http_response_code(400); header('Content-Type: application/json'); }
+        echo json_encode(['success' => false, 'errors' => ['Invalid server.']]);
+        exit;
+    }
+    $resp = rs_getAPIObj()->getServerDetails($rsServerId);
+    $password = !empty($resp['success']) ? (string) ($resp['data']['server']['password'] ?? '') : '';
+    header('Content-Type: application/json');
+    echo json_encode([
+        'success' => $password !== '',
+        'password' => $password,
+        'errors' => $password === '' ? ['Password is not available for this server.'] : [],
+    ]);
+    exit;
+}
+
+function rspanel_get_kvm_password($vars){
+    $rsServerId = isset($vars['rsid']) ? $vars['rsid'] : 0;
+    if (empty($rsServerId)) {
+        if (!headers_sent()) { http_response_code(400); header('Content-Type: application/json'); }
+        echo json_encode(['success' => false, 'errors' => ['Invalid server.']]);
+        exit;
+    }
+    $resp = rs_getAPIObj()->getKVMDetails($rsServerId);
+    $password = !empty($resp['success']) ? (string) ($resp['data']['kvM_Password'] ?? '') : '';
+    header('Content-Type: application/json');
+    echo json_encode([
+        'success' => $password !== '',
+        'password' => $password,
+        'errors' => $password === '' ? ['KVM password is not available for this server.'] : [],
+    ]);
+    exit;
 }
 
 function rspanel_installos($vars){

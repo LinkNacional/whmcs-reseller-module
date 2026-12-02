@@ -1,12 +1,12 @@
 {if $error != ''}
-    <div class="alert alert-danger">{$error}</div>
+    <div class="alert alert-danger">{$error|escape:'html'}</div>
 {elseif $isInstalling == true}
     <div class="alert alert-info">
         <i class="fas fa-spinner fa-spin"></i> An OS installation is currently in progress.
     </div>
     <dl class="rs-dl">
-        <div><dt>Server Name</dt><dd>{$serverDetail['serverLabel']}</dd></div>
-        <div><dt>Status</dt><dd>{$installationStatus}</dd></div>
+        <div><dt>Server Name</dt><dd>{$serverDetail['serverLabel']|escape:'html'}</dd></div>
+        <div><dt>Status</dt><dd>{$installationStatus|escape:'html'}</dd></div>
     </dl>
     <div class="rs-actions mt-3">
         <button type="button" id="btnRefreshOS" class="btn btn-default">
@@ -20,7 +20,7 @@
     </div>
     <form id="frmInstallOS" method="post" action="">
         <dl class="rs-dl">
-            <div><dt>Server Name</dt><dd>{$serverDetail['serverLabel']}</dd></div>
+            <div><dt>Server Name</dt><dd>{$serverDetail['serverLabel']|escape:'html'}</dd></div>
             <div><dt>IP Block</dt><dd>
                 <select class="form-control" name="serverIPBlock" id="serverIPBlock" style="max-width:320px;">
                     {foreach from=$ipAddressData key=key item=item}
@@ -38,7 +38,7 @@
                 <select class="form-control" name="serverIP" id="serverIP" style="max-width:320px;">
                     {foreach from=$ipAddressData key=key item=item}
                         {foreach from=$item.ips item=ip}
-                            <option style="display:none;" value="{$ip}" data-ipblock="{$key}">{$ip}</option>
+                            <option style="display:none;" value="{$ip|escape:'html'}" data-ipblock="{$key}">{$ip|escape:'html'}</option>
                         {/foreach}
                     {/foreach}
                 </select>
@@ -50,7 +50,7 @@
                 <select id="operatingSystemId" class="form-control" name="operatingSystemId" style="max-width:320px;">
                     <option value="">--Please Select--</option>
                     {foreach from=$compitableOS item=os}
-                        <option value="{$os.operatingSystemId}">{$os.osLabel}</option>
+                        <option value="{$os.operatingSystemId}">{$os.osLabel|escape:'html'}</option>
                     {/foreach}
                 </select>
             </dd></div>

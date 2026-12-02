@@ -1,14 +1,14 @@
 {if $error != ''}
-    <div class="alert alert-danger">{$error}</div>
+    <div class="alert alert-danger">{$error|escape:'html'}</div>
 {/if}
 {if $ipAddressList}
     <form id="frmrDNS" method="post" action="">
         <dl class="rs-dl">
-            <div><dt>Server Name</dt><dd>{$serverDetail['serverLabel']}</dd></div>
+            <div><dt>Server Name</dt><dd>{$serverDetail['serverLabel']|escape:'html'}</dd></div>
             <div><dt>IP Block</dt><dd>
                 <select class="form-control" name="ipBlock" id="ipBlock" style="max-width:320px;">
                     {foreach from=$ipAddressList item=ipData}
-                        <option value="{$ipData['ipAddressId']}"{if $ipData['ipAddressId'] == $ipAddressId} selected{/if}>{$ipData['ipDescription']}</option>
+                        <option value="{$ipData['ipAddressId']}"{if $ipData['ipAddressId'] == $ipAddressId} selected{/if}>{$ipData['ipDescription']|escape:'html'}</option>
                     {/foreach}
                 </select>
             </dd></div>

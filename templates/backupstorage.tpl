@@ -1,12 +1,12 @@
 {if $error != ''}
-    <div class="alert alert-danger">{$error}</div>
+    <div class="alert alert-danger">{$error|escape:'html'}</div>
 {else}
     <form id="frmbackupStorage" method="post" action="">
         <dl class="rs-dl">
-            <div><dt>Server Name</dt><dd>{$backupStorage['serverLabel']}</dd></div>
-            <div><dt>Backup Space Name</dt><dd>{$backupStorage['backupSpaceName']}</dd></div>
-            <div><dt>Total Size</dt><dd>{$backupStorage['totalSize']}</dd></div>
-            <div><dt>Size Remaining</dt><dd>{$backupStorage['sizeRemaining']}</dd></div>
+            <div><dt>Server Name</dt><dd>{$backupStorage['serverLabel']|escape:'html'}</dd></div>
+            <div><dt>Backup Space Name</dt><dd>{$backupStorage['backupSpaceName']|escape:'html'}</dd></div>
+            <div><dt>Total Size</dt><dd>{$backupStorage['totalSize']|escape:'html'}</dd></div>
+            <div><dt>Size Remaining</dt><dd>{$backupStorage['sizeRemaining']|escape:'html'}</dd></div>
         </dl>
 
         {foreach from=$backupStorage.ftp item=ftp}
@@ -18,10 +18,10 @@
                 {/if}
             </h5>
             <dl class="rs-dl">
-                <div><dt>Name</dt><dd>{$ftp.userName}</dd></div>
+                <div><dt>Name</dt><dd>{$ftp.userName|escape:'html'}</dd></div>
                 <div><dt>FTP IP Address</dt><dd>
-                    {if $ftp.linkType == 'Private'}{$backupStorage.ftpPrivateIP}
-                    {elseif $ftp.linkType == 'Public'}{$backupStorage.ftpPublicIP}{/if}
+                    {if $ftp.linkType == 'Private'}{$backupStorage.ftpPrivateIP|escape:'html'}
+                    {elseif $ftp.linkType == 'Public'}{$backupStorage.ftpPublicIP|escape:'html'}{/if}
                 </dd></div>
                 <div><dt>Password</dt><dd>
                     <input type="text" class="form-control" name="ftpPassword[]" value="" style="max-width:320px;">

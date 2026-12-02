@@ -1,5 +1,5 @@
 {if $error != ''}
-    <div class="alert alert-danger">{$error}</div>
+    <div class="alert alert-danger">{$error|escape:'html'}</div>
 {else}
     <div class="form-row align-items-center mb-2">
         <div class="col-auto">
