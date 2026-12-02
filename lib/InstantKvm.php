@@ -18,6 +18,20 @@ class InstantKvm
         $this->transport = $transport;
     }
 
+    /**
+     * Exact allowlist entries plus the provider's per-datacenter KVM proxies
+     * (kvmproxy-<dc>.reliablesite.net). The provider rotates the DC host, so a
+     * fixed list breaks consoles outside the original NY proxy.
+     */
+    public static function originAllowed($origin, array $origins)
+    {
+        if (in_array($origin, $origins, true)) {
+            return true;
+        }
+        return is_string($origin)
+            && preg_match('~^https://kvmproxy-[a-z0-9-]+\.reliablesite\.net$~D', $origin) === 1;
+    }
+
     public static function javascriptUrl($url, array $origins)
     {
         if (!is_string($url) || preg_match('/[\x00-\x20\x7f\\\\]/', $url)) {
@@ -29,7 +43,7 @@ class InstantKvm
             throw new InstantKvmException('Unexpected console URL.', 502);
         }
         $origin = 'https://'.$parts['host'].(isset($parts['port']) && $parts['port'] !== 443 ? ':'.$parts['port'] : '');
-        if (!in_array($origin, $origins, true)) {
+        if (!self::originAllowed($origin, $origins)) {
             throw new InstantKvmException('Console provider origin is not approved. Contact support.', 502);
         }
         return $url;

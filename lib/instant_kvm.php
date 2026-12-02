@@ -7,7 +7,8 @@ require_once __DIR__.'/InstantKvm.php';
 function rs_instant_kvm_config()
 {
     $config = [
-        'origins'=>['https://kvmproxy-ny1.reliablesite.net'],
+        // Known console proxies. kvmproxy-<dc>.reliablesite.net is also accepted.
+        'origins'=>['https://kvmproxy-ny1.reliablesite.net','https://kvmproxy-mi1.reliablesite.net'],
         'trustedProxies'=>[],
         'rateDirectory'=>sys_get_temp_dir().'/rspanel-instant-kvm-'.hash('sha256', __DIR__),
     ];

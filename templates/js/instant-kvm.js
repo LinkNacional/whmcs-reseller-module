@@ -26,7 +26,8 @@
             const original = data.JavascriptUrl;
             const url = new URL(original);
             const origins = JSON.parse(form.dataset.origins);
-            if (typeof original !== 'string' || url.protocol !== 'https:' || url.username || url.password || url.hash || !origins.includes(url.origin)) {
+            const providerProxy = /^https:\/\/kvmproxy-[a-z0-9-]+\.reliablesite\.net$/.test(url.origin);
+            if (typeof original !== 'string' || url.protocol !== 'https:' || url.username || url.password || url.hash || !(origins.includes(url.origin) || providerProxy)) {
                 throw new Error('Unexpected console provider origin. Contact support.');
             }
             // Never remount in this document: DOM removal is not a provider teardown API.
