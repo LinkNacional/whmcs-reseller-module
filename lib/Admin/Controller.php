@@ -3998,6 +3998,8 @@ class Controller{
 
 
             $importPackageGroup = rsGetSettings('import_package_group');
+            $orderHostnameBase = rsGetSettings('order_hostname_base');
+            if ($orderHostnameBase === '') { $orderHostnameBase = 'dedicados.linknacional.com'; }
             $importProfitMargin = rsGetSettings('import_profit_margin');
             $importMarginType = rsGetSettings('import_margin_type');
             if ($importMarginType !== 'fixed') {
@@ -4126,6 +4128,15 @@ class Controller{
                                 <h4 class="panel-title"><i class="fa fa-cog"></i> Product Configuration</h4>
                             </div>
                             <div class="panel-body">
+                                <div class="row">
+                                    <div class="col-md-6">
+                                        <div class="form-group">
+                                            <label for="order_hostname_base">Server Hostname Base</label>
+                                            <input type="text" class="form-control" id="order_hostname_base" name="order_hostname_base" autocomplete="off" value="<?php echo htmlspecialchars($orderHostnameBase); ?>" placeholder="dedicados.linknacional.com">
+                                            <span class="help-block">Generated hostname for orders without one: <code>srv-&lt;serviceid&gt;.&lt;base&gt;</code>. Lowercase FQDN, no underscores.</span>
+                                        </div>
+                                    </div>
+                                </div>
                                 <div class="row">
                                     <div class="col-md-6">
                                         <div class="form-group">

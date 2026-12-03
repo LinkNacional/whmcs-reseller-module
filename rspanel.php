@@ -2226,6 +2226,9 @@ function rspanel_saveimportproductsetting($vars){
         $skipPriceSyncProducts = isset($_POST['skip_price_sync']) ? $_POST['skip_price_sync'] : [];
         $syncCronFrequency = isset($_POST['sync_cron_frequency']) ? $_POST['sync_cron_frequency'] : '*/15 * * * *';
         $orderDefaultPaymentMethod = isset($_POST['order_default_payment_method']) ? trim($_POST['order_default_payment_method']) : '';
+        $orderHostnameBase = isset($_POST['order_hostname_base']) ? strtolower(trim($_POST['order_hostname_base'])) : '';
+        $orderHostnameBase = rtrim($orderHostnameBase, '.');
+        if ($orderHostnameBase === '') { $orderHostnameBase = 'dedicados.linknacional.com'; }
 
         if(empty($importPackageGroup)){
             $errors[] = "Please Select Product Group";
@@ -2245,6 +2248,10 @@ function rspanel_saveimportproductsetting($vars){
 
         if(empty($importConfigStyle)){
             $errors[] = "Please Select Config Option Style";
+        }
+
+        if (!preg_match('/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$/', $orderHostnameBase) || strlen($orderHostnameBase) > 240) {
+            $errors[] = "Please enter a valid hostname base (lowercase FQDN, no underscores).";
         }
 
         if ($importSyncAdminId > 0 && !Capsule::table('tbladmins')->where('id', $importSyncAdminId)->where('disabled', 0)->exists()) {
@@ -2269,6 +2276,7 @@ function rspanel_saveimportproductsetting($vars){
             rsSaveSettings('sync_cron_frequency', $syncCronFrequency);
             rsSaveSettings('import_excluded_products', $importExcludedProducts);
             rsSaveSettings('order_default_payment_method', $orderDefaultPaymentMethod);
+            rsSaveSettings('order_hostname_base', $orderHostnameBase);
 
             $skipPriceSyncIds = array_values(array_filter(array_map('intval', (array)$skipPriceSyncProducts)));
             Capsule::table('mod_reliablesite_sync')->update(['skip_price_sync' => 0]);

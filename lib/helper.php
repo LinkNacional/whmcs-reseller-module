@@ -590,6 +590,24 @@ function rs_getOrderedOS($rsServerId)
  * @param string $promoCode             Promo code to attach (optional)
  * @return array [array|null $request, array $errors]
  */
+/**
+ * Build the deterministic default hostname for a dedicated-server order:
+ * srv-<hostingId>.<order_hostname_base>. Returns '' if the base is invalid.
+ */
+function rs_generate_order_hostname($hostingId)
+{
+    $base = strtolower(trim((string) rsGetSettings('order_hostname_base')));
+    $base = rtrim($base, ".");
+    if ($base === '') {
+        $base = 'dedicados.linknacional.com';
+    }
+    if (!preg_match('/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$/', $base)) {
+        return '';
+    }
+    $host = 'srv-' . (int) $hostingId . '.' . $base;
+    return strlen($host) <= 253 ? $host : '';
+}
+
 function rs_buildCreateOrderRequest($hosting, $paymentMethodOverride = '', $promoCode = '')
 {
     $errors = [];
@@ -623,7 +641,18 @@ function rs_buildCreateOrderRequest($hosting, $paymentMethodOverride = '', $prom
     // hostname: stored in tblhosting.domain for dedicated-server products
     $hostname = isset($hosting->domain) ? trim($hosting->domain) : '';
     if ($hostname === '') {
-        $errors[] = "This service has no hostname set; add one before creating the order.";
+        // Generate a deterministic default when the service has no hostname.
+        $hostname = rs_generate_order_hostname((int) $hosting->id);
+        if ($hostname !== '') {
+            try {
+                Capsule::table('tblhosting')->where('id', (int) $hosting->id)->update(['domain' => $hostname]);
+            } catch (\Throwable $e) {
+                // Non-fatal: the order can still proceed with the generated value.
+            }
+        }
+    }
+    if ($hostname === '') {
+        $errors[] = "This service has no hostname set and the configured hostname base is invalid.";
         return [null, $errors];
     }
     $request['hostname'] = $hostname;

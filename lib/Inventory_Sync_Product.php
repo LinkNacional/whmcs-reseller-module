@@ -633,7 +633,7 @@ class Inventory_Sync_Product{
     protected function createProduct($product, $import_package_group, $currencyIdsWithBaseRates, $import_profit_margin, $import_margin_type) {
 
         $product_id = Capsule::table('tblproducts')->insertGetId(array(
-            'type' => 'server',
+            'type' => 'other',
             'gid' => $import_package_group,
             'name' => $product['description'],
             'description' => $this->buildDescription($product),
@@ -683,6 +683,7 @@ class Inventory_Sync_Product{
 
         Capsule::table('tblproducts')->where('id', $product_id)->update(array(
             'qty' => $product['stock'] ?? 0,
+            'type' => 'other',
         ));
         $this->dbQueriesCount++;
 
