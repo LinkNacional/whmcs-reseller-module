@@ -259,6 +259,8 @@ class Inventory_Sync_Product{
 
             }
 
+            $this->reorderGroupByPrice((int) $import_package_group);
+
             $time_end = microtime(true);
             $time = $time_end - $time_start;
             $memoryUsage = round(memory_get_usage() / 1024 / 1024);
@@ -856,6 +858,8 @@ class Inventory_Sync_Product{
         if ($dc !== '') {
             $items[] = 'Data center: ' . htmlspecialchars($dc);
         }
+        $items[] = '1x IPv4 incluso:';
+        $items[] = '1x IPv6 incluso:';
 
         if (empty($items)) {
             return $product['description'] ?? '';
@@ -905,6 +909,40 @@ class Inventory_Sync_Product{
     }
     private function addLog($message){
         $this->sync_log_text .= '[' . date('Y-m-d H:i:s') . '] '.$message . PHP_EOL;
+    }
+
+    /**
+     * Keep the imported group sorted by monthly price (WHMCS product order field).
+     */
+    private function reorderGroupByPrice($groupId)
+    {
+        try {
+            if (!$groupId) {
+                return;
+            }
+            $usdId = Capsule::table('tblcurrencies')->where('code', 'USD')->value('id');
+            if (!$usdId) {
+                return;
+            }
+            $rows = Capsule::table('tblproducts as p')
+                ->join('tblpricing as pr', function ($join) use ($usdId) {
+                    $join->on('pr.relid', '=', 'p.id')
+                        ->where('pr.type', '=', 'product')
+                        ->where('pr.currency', '=', $usdId);
+                })
+                ->where('p.gid', $groupId)
+                ->orderBy('pr.monthly', 'asc')
+                ->orderBy('p.id', 'asc')
+                ->get(['p.id']);
+
+            $i = 1;
+            foreach ($rows as $row) {
+                Capsule::table('tblproducts')->where('id', $row->id)->update(['order' => $i]);
+                $i++;
+            }
+        } catch (\Throwable $e) {
+            // Non-fatal: sorting is cosmetic.
+        }
     }
 
     private function saveLog() {
