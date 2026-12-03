@@ -637,7 +637,7 @@ class Inventory_Sync_Product{
             'gid' => $import_package_group,
             'name' => $this->localizeProductName($product['description'] ?? ''),
             'description' => $this->buildDescription($product),
-            'hidden' => 0,
+            'hidden' => ((int) ($product['stock'] ?? 0) > 0 ? 0 : 1),
             'showdomainoptions' => 0,
             'welcomeemail' => 17,
             'stockcontrol' => 1,
@@ -684,6 +684,7 @@ class Inventory_Sync_Product{
         $updateData = array(
             'qty' => $product['stock'] ?? 0,
             'type' => 'other',
+            'hidden' => ((int) ($product['stock'] ?? 0) > 0 ? 0 : 1),
         );
         $localizedName = $this->localizeProductName($product['description'] ?? '');
         if ($localizedName !== '') {
@@ -803,6 +804,7 @@ class Inventory_Sync_Product{
         if (stripos($name, 'Servidor Dedicado') !== 0 && stripos($name, 'Pré-venda') !== 0) {
             $name = 'Servidor Dedicado ' . $name;
         }
+        $name = preg_replace('/(\d+)\s+(GB|TB)\b/i', '$1$2', $name);
         $name = trim(preg_replace('/\s+/', ' ', $name));
         return rtrim($name, " -—");
     }
@@ -834,11 +836,22 @@ class Inventory_Sync_Product{
             $items[] = '<strong>Memória RAM:</strong> ' . htmlspecialchars(trim($ram['capacity'] . ' ' . ($ram['type'] ?? '')));
         }
         if (!empty($storage)) {
-            $disks = [];
+            $grouped = array();
             foreach ($storage as $disk) {
-                $disks[] = htmlspecialchars(trim(($disk['count'] ?? 1) . 'x ' . ($disk['size'] ?? '?') . ' ' . ($disk['type'] ?? '')));
+                $size = trim((string) ($disk['size'] ?? '?'));
+                $type = trim((string) ($disk['type'] ?? ''));
+                if (strtoupper($type) === 'NVME') {
+                    $type = 'NVMe';
+                }
+                $key = $size . '|' . $type;
+                $grouped[$key] = ($grouped[$key] ?? 0) + (int) ($disk['count'] ?? 1);
             }
-            $items[] = '<strong>Armazenamento:</strong> ' . implode(', ', $disks);
+            $disks = array();
+            foreach ($grouped as $key => $count) {
+                list($size, $type) = explode('|', $key, 2);
+                $disks[] = $count . 'x ' . $size . ($type !== '' ? ' ' . $type : '');
+            }
+            $items[] = '<strong>Armazenamento:</strong> ' . htmlspecialchars(implode(', ', $disks));
         }
         if ($dc !== '') {
             $items[] = '<strong>Data center:</strong> ' . htmlspecialchars($dc);
@@ -854,7 +867,7 @@ class Inventory_Sync_Product{
         }
         $intro .= ', configurado para cargas de produção que exigem recursos exclusivos e disponibilidade.';
 
-        return '<p>' . htmlspecialchars($intro) . '</p><ul><li>' . implode('</li><li>', $items) . '</li></ul>';
+        return '<p>' . htmlspecialchars($intro) . '</p>' . "\n" . implode("\n", $items);
     }
 
     /**
