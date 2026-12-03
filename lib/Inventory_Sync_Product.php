@@ -830,10 +830,10 @@ class Inventory_Sync_Product{
         if (!empty($cpu['cores']) && $cpu['cores'] > 0) {
             $cpuStr = trim(($cpu['brand'] ?? '') . ' ' . ($cpu['model'] ?? ''));
             $cpuStr .= ' (' . $cpu['cores'] . 'C / ' . ($cpu['threads'] ?? $cpu['cores']) . 'T)';
-            $items[] = '<strong>Processador:</strong> ' . htmlspecialchars(trim($cpuStr));
+            $items[] = 'Processador: ' . htmlspecialchars(trim($cpuStr));
         }
         if (!empty($ram['capacity'])) {
-            $items[] = '<strong>Memória RAM:</strong> ' . htmlspecialchars(trim($ram['capacity'] . ' ' . ($ram['type'] ?? '')));
+            $items[] = 'Memória RAM: ' . htmlspecialchars(trim($ram['capacity'] . ' ' . ($ram['type'] ?? '')));
         }
         if (!empty($storage)) {
             $grouped = array();
@@ -851,10 +851,10 @@ class Inventory_Sync_Product{
                 list($size, $type) = explode('|', $key, 2);
                 $disks[] = $count . 'x ' . $size . ($type !== '' ? ' ' . $type : '');
             }
-            $items[] = '<strong>Armazenamento:</strong> ' . htmlspecialchars(implode(', ', $disks));
+            $items[] = 'Armazenamento: ' . htmlspecialchars(implode(', ', $disks));
         }
         if ($dc !== '') {
-            $items[] = '<strong>Data center:</strong> ' . htmlspecialchars($dc);
+            $items[] = 'Data center: ' . htmlspecialchars($dc);
         }
 
         if (empty($items)) {
