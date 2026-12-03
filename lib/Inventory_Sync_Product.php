@@ -635,7 +635,7 @@ class Inventory_Sync_Product{
         $product_id = Capsule::table('tblproducts')->insertGetId(array(
             'type' => 'other',
             'gid' => $import_package_group,
-            'name' => $product['description'],
+            'name' => $this->localizeProductName($product['description'] ?? ''),
             'description' => $this->buildDescription($product),
             'hidden' => 0,
             'showdomainoptions' => 0,
@@ -681,10 +681,16 @@ class Inventory_Sync_Product{
 
     protected function updateProduct($product_id, $product, $currencyIdsWithBaseRates, $import_profit_margin, $import_margin_type, $skipPriceSync = false) {
 
-        Capsule::table('tblproducts')->where('id', $product_id)->update(array(
+        $updateData = array(
             'qty' => $product['stock'] ?? 0,
             'type' => 'other',
-        ));
+        );
+        $localizedName = $this->localizeProductName($product['description'] ?? '');
+        if ($localizedName !== '') {
+            $updateData['name'] = $localizedName;
+        }
+        $updateData['description'] = $this->buildDescription($product);
+        Capsule::table('tblproducts')->where('id', $product_id)->update($updateData);
         $this->dbQueriesCount++;
 
         if ($skipPriceSync) {
@@ -778,39 +784,78 @@ class Inventory_Sync_Product{
     /**
      * Build a product description from structured API data.
      */
-    private function buildDescription($product) {
-        $parts = [];
+    /**
+     * Localize the provider product name for the Brazilian storefront.
+     */
+    private function localizeProductName($description)
+    {
+        $name = trim((string) $description);
+        if ($name === '') {
+            return '';
+        }
+        $name = preg_replace('/^Rapid Deploy Server\s*-\s*/i', 'Servidor Dedicado ', $name);
+        $name = preg_replace('/^Pre-Order\s*-\s*/i', 'Pré-venda ', $name);
+        $name = str_replace(
+            array('(MIA)', '(PNJ)', '(LAX)', '(DFW)', '(QRO)', '(MX)', '(AMS)'),
+            array('— Miami', '— Nova York', '— Los Angeles', '— Dallas', '— Querétaro', '— México', '— Amsterdã'),
+            $name
+        );
+        if (stripos($name, 'Servidor Dedicado') !== 0 && stripos($name, 'Pré-venda') !== 0) {
+            $name = 'Servidor Dedicado ' . $name;
+        }
+        $name = trim(preg_replace('/\s+/', ' ', $name));
+        return rtrim($name, " -—");
+    }
 
+    private function buildDescription($product) {
         $cpu = $product['cpu'] ?? [];
+        $ram = $product['ram'] ?? [];
+        $storage = $product['storage'] ?? [];
+        $dcRaw = trim((string) ($product['data_center'] ?? ''));
+        $dcMap = array(
+            'Miami (MIA)' => 'Miami',
+            'New York City Metro (PNJ)' => 'Nova York',
+            'Los Angeles (LAX)' => 'Los Angeles',
+            'Dallas (DFW)' => 'Dallas',
+            'Querétaro (QRO)' => 'Querétaro',
+            'México (MX)' => 'México',
+            'Amsterdam (NL)' => 'Amsterdã',
+            'Amsterdam (AMS)' => 'Amsterdã',
+        );
+        $dc = isset($dcMap[$dcRaw]) ? $dcMap[$dcRaw] : preg_replace('/\s*\([A-Z]+\)$/', '', $dcRaw);
+
+        $items = [];
         if (!empty($cpu['cores']) && $cpu['cores'] > 0) {
             $cpuStr = trim(($cpu['brand'] ?? '') . ' ' . ($cpu['model'] ?? ''));
             $cpuStr .= ' (' . $cpu['cores'] . 'C / ' . ($cpu['threads'] ?? $cpu['cores']) . 'T)';
-            $parts[] = '<strong>CPU:</strong> ' . htmlspecialchars(trim($cpuStr));
+            $items[] = '<strong>Processador:</strong> ' . htmlspecialchars(trim($cpuStr));
         }
-
-        $ram = $product['ram'] ?? [];
         if (!empty($ram['capacity'])) {
-            $ramStr = trim($ram['capacity'] . ' ' . ($ram['type'] ?? ''));
-            $parts[] = '<strong>RAM:</strong> ' . htmlspecialchars($ramStr);
+            $items[] = '<strong>Memória RAM:</strong> ' . htmlspecialchars(trim($ram['capacity'] . ' ' . ($ram['type'] ?? '')));
         }
-
-        $storage = $product['storage'] ?? [];
         if (!empty($storage)) {
             $disks = [];
             foreach ($storage as $disk) {
-                $diskStr = ($disk['count'] ?? 1) . 'x ' . ($disk['size'] ?? '?') . ' ' . ($disk['type'] ?? '');
-                $disks[] = htmlspecialchars(trim($diskStr));
+                $disks[] = htmlspecialchars(trim(($disk['count'] ?? 1) . 'x ' . ($disk['size'] ?? '?') . ' ' . ($disk['type'] ?? '')));
             }
-            $parts[] = '<strong>Storage:</strong> ' . implode(', ', $disks);
+            $items[] = '<strong>Armazenamento:</strong> ' . implode(', ', $disks);
+        }
+        if ($dc !== '') {
+            $items[] = '<strong>Data center:</strong> ' . htmlspecialchars($dc);
         }
 
-        if (empty($parts)) {
+        if (empty($items)) {
             return $product['description'] ?? '';
         }
 
-        return '<ul><li>' . implode('</li><li>', $parts) . '</li></ul>';
-    }
+        $intro = 'Servidor dedicado bare metal de alto desempenho';
+        if ($dc !== '') {
+            $intro .= ' no data center ' . $dc;
+        }
+        $intro .= ', configurado para cargas de produção que exigem recursos exclusivos e disponibilidade.';
 
+        return '<p>' . htmlspecialchars($intro) . '</p><ul><li>' . implode('</li><li>', $items) . '</li></ul>';
+    }
 
     /**
      * Use this function to set up pricing with the desired margin.
