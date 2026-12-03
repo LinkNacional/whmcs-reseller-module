@@ -858,6 +858,10 @@ class Inventory_Sync_Product{
         if ($dc !== '') {
             $items[] = 'Data center: ' . htmlspecialchars($dc);
         }
+        $items[] = 'Rede 1 Gbps ilimitada:';
+        $items[] = 'Proteção DDoS inclusa:';
+        $items[] = 'Acesso KVM/IPMI incluso:';
+        $items[] = 'Acesso root incluso:';
         $items[] = '1x IPv4 incluso:';
         $items[] = '1x IPv6 incluso:';
 
