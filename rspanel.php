@@ -2229,6 +2229,8 @@ function rspanel_saveimportproductsetting($vars){
         $orderHostnameBase = isset($_POST['order_hostname_base']) ? strtolower(trim($_POST['order_hostname_base'])) : '';
         $orderHostnameBase = rtrim($orderHostnameBase, '.');
         if ($orderHostnameBase === '') { $orderHostnameBase = 'dedicados.linknacional.com'; }
+        $importSetupFeeDefault = isset($_POST['import_setup_fee_default']) ? trim($_POST['import_setup_fee_default']) : '';
+        $setupFeeOverrides = isset($_POST['setup_fee_override']) && is_array($_POST['setup_fee_override']) ? $_POST['setup_fee_override'] : [];
 
         if(empty($importPackageGroup)){
             $errors[] = "Please Select Product Group";
@@ -2258,6 +2260,25 @@ function rspanel_saveimportproductsetting($vars){
             $errors[] = "Please select a valid Sync Report Recipient";
         }
 
+        if ($importSetupFeeDefault !== '' && !is_numeric($importSetupFeeDefault)) {
+            $errors[] = "Please enter a valid Default Setup Fee";
+        }
+
+        $normalizedSetupFeeOverrides = [];
+        if (!empty($setupFeeOverrides)) {
+            foreach ($setupFeeOverrides as $productId => $value) {
+                $value = trim((string) $value);
+                if ($value === '') {
+                    continue;
+                }
+                if (!is_numeric($value) || (float) $value < 0) {
+                    $errors[] = "Please enter a valid setup fee override for product #{$productId}";
+                    break;
+                }
+                $normalizedSetupFeeOverrides[(int) $productId] = number_format((float) $value, 2, '.', '');
+            }
+        }
+
         if(empty($errors)){
 
             $importCurrencyCode = implode(',', $importCurrencyCode);
@@ -2275,6 +2296,8 @@ function rspanel_saveimportproductsetting($vars){
             rsSaveSettings('import_sync_admin_id', $importSyncAdminId);
             rsSaveSettings('sync_cron_frequency', $syncCronFrequency);
             rsSaveSettings('import_excluded_products', $importExcludedProducts);
+            rsSaveSettings('import_setup_fee_default', $importSetupFeeDefault);
+            rsSaveSettings('import_setup_fee_overrides', json_encode($normalizedSetupFeeOverrides));
             rsSaveSettings('order_default_payment_method', $orderDefaultPaymentMethod);
             rsSaveSettings('order_hostname_base', $orderHostnameBase);
 

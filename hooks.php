@@ -17,6 +17,35 @@ add_hook('ClientAreaHeadOutput', 1, function($vars) {
          . '<script src="' . $base . '/js/rspanel.js?v=' . $jsVer . '"></script>';
 });
 
+add_hook('ClientAreaPageCart', 1, function($vars) {
+    $requestUri = $_SERVER['REQUEST_URI'] ?? '';
+
+    if (strpos($requestUri, '/store/servidor-dedicado') === false) {
+        return [];
+    }
+
+    $groupId = (int) rsGetSettings('import_package_group');
+    if ($groupId <= 0) {
+        return [];
+    }
+
+    $stockMap = [];
+
+    $rows = Capsule::table('tblproducts')
+        ->join('mod_reliablesite_sync', 'mod_reliablesite_sync.product_id', '=', 'tblproducts.id')
+        ->where('tblproducts.gid', $groupId)
+        ->get(['tblproducts.id', 'tblproducts.qty']);
+
+    foreach ($rows as $row) {
+        $stockMap[(int) $row->id] = max(0, (int) $row->qty);
+    }
+
+    return [
+        'rsDedicatedStoreEnabled' => true,
+        'rsDedicatedStockMap' => $stockMap,
+    ];
+});
+
 add_hook('ClientAreaProductDetailsOutput', 1, function($service) {
     if (!is_null($service)) {
 

@@ -100,6 +100,13 @@ class Inventory_Sync_Product{
 
             $import_excluded_products = explode(',', $import_excluded_products);
 
+            $import_setup_fee_default = rsGetSettings('import_setup_fee_default');
+            $import_setup_fee_default = is_numeric($import_setup_fee_default) ? (float) $import_setup_fee_default : 0.0;
+            $import_setup_fee_overrides = json_decode((string) rsGetSettings('import_setup_fee_overrides'), true);
+            if (!is_array($import_setup_fee_overrides)) {
+                $import_setup_fee_overrides = [];
+            }
+
             $currenciesResponse = localAPI('GetCurrencies', []);
 
             //get USD base Rate
@@ -112,8 +119,21 @@ class Inventory_Sync_Product{
 
             //get selected currency base rate
             $currencyIdsWithBaseRates = [];
+            $currencyRatesById = [];
+            $setupFeeCurrencyRate = null;
 
+            foreach($currenciesResponse['currencies']['currency'] as $currency){
+                if (isset($currency['id'])) {
+                    $currencyRatesById[(int) $currency['id']] = isset($currency['rate']) ? (float) $currency['rate'] : 0.0;
+                }
+                if (isset($currency['code']) && strtoupper($currency['code']) === 'BRL') {
+                    $setupFeeCurrencyRate = isset($currency['rate']) ? (float) $currency['rate'] : null;
+                }
+            }
 
+            if ($setupFeeCurrencyRate === null && !empty($usdRate)) {
+                $setupFeeCurrencyRate = $usdRate;
+            }
 
             if(!empty($usdRate)){
                 foreach($import_currency_ids as $currency_id){
@@ -124,6 +144,7 @@ class Inventory_Sync_Product{
                         if($currency['id'] == $currency_id){
                             $baseExchangeRate = $currency['rate']/$usdRate;
                             $currencyIdsWithBaseRates[$currency_id] = $baseExchangeRate;
+                            $currencyRatesById[$currency_id] = isset($currency['rate']) ? (float) $currency['rate'] : 0.0;
                             $hasSetBaseRate = true;
                             break;
                         }
@@ -229,17 +250,25 @@ class Inventory_Sync_Product{
 
                     if (!in_array($productId, $import_excluded_products)) {
 
+                        $setupFee = $import_setup_fee_default;
+                        if (isset($import_setup_fee_overrides[$productId]) && is_numeric($import_setup_fee_overrides[$productId])) {
+                            $setupFee = (float) $import_setup_fee_overrides[$productId];
+                        }
+                        if ($setupFee < 0) {
+                            $setupFee = 0;
+                        }
+
                         if(isset($existingProducts[$productId])) {
                             $whmcsProductId = $existingProducts[$productId]['whmcsProductId'];
                             $configoptions_group_id = $existingProducts[$productId]['configoptions_group_id'];
                             $skipPriceSync = !empty($existingProducts[$productId]['skip_price_sync']);
 
-                            $this->updateProduct($whmcsProductId, $product, $currencyIdsWithBaseRates, $import_profit_margin, $import_margin_type, $skipPriceSync);
+                            $this->updateProduct($whmcsProductId, $product, $currencyIdsWithBaseRates, $currencyRatesById, $setupFeeCurrencyRate, $import_profit_margin, $import_margin_type, $skipPriceSync, $setupFee);
                             $this->addLog('Updated product #' . $whmcsProductId . ($skipPriceSync ? ' (price sync skipped)' : ''));
                             $updatedCount++;
                         }
                         else {
-                            $whmcsProductId = $this->createProduct($product, $import_package_group, $currencyIdsWithBaseRates, $import_profit_margin, $import_margin_type);
+                            $whmcsProductId = $this->createProduct($product, $import_package_group, $currencyIdsWithBaseRates, $currencyRatesById, $setupFeeCurrencyRate, $import_profit_margin, $import_margin_type, $setupFee);
                             $this->addLog('Created new product #' . $whmcsProductId . ' (' . $product['description'] . ')');
                             $createdCount++;
 
@@ -632,7 +661,7 @@ class Inventory_Sync_Product{
         return $configOptionId;
     }
 
-    protected function createProduct($product, $import_package_group, $currencyIdsWithBaseRates, $import_profit_margin, $import_margin_type) {
+    protected function createProduct($product, $import_package_group, $currencyIdsWithBaseRates, $currencyRatesById, $setupFeeCurrencyRate, $import_profit_margin, $import_margin_type, $setupFee = 0) {
 
         $product_id = Capsule::table('tblproducts')->insertGetId(array(
             'type' => 'other',
@@ -652,7 +681,7 @@ class Inventory_Sync_Product{
         $this->dbQueriesCount++;
 
         foreach($currencyIdsWithBaseRates as $currencyId => $baseExchangeRate){
-            $tblData = $this->buildProductPricingData($product, $import_profit_margin, $import_margin_type, $baseExchangeRate);
+            $tblData = $this->buildProductPricingData($product, $import_profit_margin, $import_margin_type, $baseExchangeRate, $setupFee, $currencyRatesById[$currencyId] ?? 0.0, $setupFeeCurrencyRate);
             $tblData['type'] = 'product';
             $tblData['currency'] = $currencyId;
             $tblData['relid'] = $product_id;
@@ -681,7 +710,7 @@ class Inventory_Sync_Product{
         return $product_id;
     }
 
-    protected function updateProduct($product_id, $product, $currencyIdsWithBaseRates, $import_profit_margin, $import_margin_type, $skipPriceSync = false) {
+    protected function updateProduct($product_id, $product, $currencyIdsWithBaseRates, $currencyRatesById, $setupFeeCurrencyRate, $import_profit_margin, $import_margin_type, $skipPriceSync = false, $setupFee = 0) {
 
         $updateData = array(
             'qty' => $product['stock'] ?? 0,
@@ -696,10 +725,6 @@ class Inventory_Sync_Product{
         Capsule::table('tblproducts')->where('id', $product_id)->update($updateData);
         $this->dbQueriesCount++;
 
-        if ($skipPriceSync) {
-            return;
-        }
-
         $existingPricing = Capsule::table('tblpricing')
         ->where('type', 'product')
         ->where('relid', $product_id)
@@ -709,7 +734,9 @@ class Inventory_Sync_Product{
 
        foreach($currencyIdsWithBaseRates as $currencyId => $baseExchangeRate){
 
-            $tblData = $this->buildProductPricingData($product, $import_profit_margin, $import_margin_type, $baseExchangeRate);
+            $tblData = $skipPriceSync
+                ? $this->buildProductSetupFeeData($setupFee, $currencyRatesById[$currencyId] ?? 0.0, $setupFeeCurrencyRate)
+                : $this->buildProductPricingData($product, $import_profit_margin, $import_margin_type, $baseExchangeRate, $setupFee, $currencyRatesById[$currencyId] ?? 0.0, $setupFeeCurrencyRate);
 
             if(in_array($currencyId, $existingPricing)){
                 Capsule::table('tblpricing')
@@ -737,26 +764,47 @@ class Inventory_Sync_Product{
     /**
      * Build the pricing data array for a product from the JSON API data.
      */
-    private function buildProductPricingData($product, $margin, $marginType, $baseExchangeRate) {
+    private function buildProductPricingData($product, $margin, $marginType, $baseExchangeRate, $setupFee = 0, $targetCurrencyRate = 0, $setupFeeCurrencyRate = null) {
         $pricing = $product['pricing'] ?? [];
         $monthly = $pricing['monthly'] ?? ($product['monthly_price'] ?? 0);
         $semiAnnual = $pricing['semi_annual'] ?? null;
         $annual = $pricing['annual'] ?? null;
         $biennial = $pricing['biennial'] ?? null;
+        $setupFeeData = $this->buildProductSetupFeeData($setupFee, $targetCurrencyRate, $setupFeeCurrencyRate);
 
-        return [
-            'msetupfee' => '0.00',
-            'qsetupfee' => '0.00',
-            'ssetupfee' => '0.00',
-            'asetupfee' => '0.00',
-            'bsetupfee' => '0.00',
-            'tsetupfee' => '0.00',
+        return array_merge($setupFeeData, [
             'monthly' => $this->setupPrice($monthly, $margin, $marginType, $baseExchangeRate),
             'quarterly' => '-1.00',
             'semiannually' => $semiAnnual !== null ? $this->setupPrice($semiAnnual, $margin, $marginType, $baseExchangeRate) : '-1.00',
             'annually' => $annual !== null ? $this->setupPrice($annual, $margin, $marginType, $baseExchangeRate) : '-1.00',
             'biennially' => $biennial !== null ? $this->setupPrice($biennial, $margin, $marginType, $baseExchangeRate) : '-1.00',
             'triennially' => '-1.00',
+        ]);
+    }
+
+    private function buildProductSetupFeeData($setupFee, $targetCurrencyRate, $setupFeeCurrencyRate = null) {
+        $setupFee = is_numeric($setupFee) ? (float) $setupFee : 0;
+        if ($setupFee < 0) {
+            $setupFee = 0;
+        }
+
+        if ($setupFeeCurrencyRate === null || $setupFeeCurrencyRate <= 0) {
+            $setupFeeCurrencyRate = 1.0;
+        }
+        if ($targetCurrencyRate <= 0) {
+            $targetCurrencyRate = $setupFeeCurrencyRate;
+        }
+
+        $setupFeeValue = $setupFee * ($targetCurrencyRate / $setupFeeCurrencyRate);
+        $setupFeeValue = number_format($setupFeeValue, 2, '.', '');
+
+        return [
+            'msetupfee' => $setupFeeValue,
+            'qsetupfee' => $setupFeeValue,
+            'ssetupfee' => $setupFeeValue,
+            'asetupfee' => $setupFeeValue,
+            'bsetupfee' => $setupFeeValue,
+            'tsetupfee' => $setupFeeValue,
         ];
     }
 

@@ -4024,6 +4024,11 @@ class Controller{
             $importSyncAdminId = (int) rsGetSettings('import_sync_admin_id');
             $excludedProducts = rsGetSettings('import_excluded_products');
             $orderDefaultPaymentMethod = rsGetSettings('order_default_payment_method');
+            $importSetupFeeDefault = rsGetSettings('import_setup_fee_default');
+            $importSetupFeeOverrides = json_decode((string) rsGetSettings('import_setup_fee_overrides'), true);
+            if (!is_array($importSetupFeeOverrides)) {
+                $importSetupFeeOverrides = [];
+            }
 
             // Live Order API payment methods for the default-gateway dropdown (best effort).
             $orderPaymentMethods = [];
@@ -4235,6 +4240,21 @@ class Controller{
                     </div>
                 </div>
 
+                <div class="row">
+                    <div class="col-md-6">
+                        <div class="form-group">
+                            <label for="import_setup_fee_default">Default Setup Fee</label>
+                            <input type="text" class="form-control" id="import_setup_fee_default" name="import_setup_fee_default" autocomplete="off" value="<?php echo htmlspecialchars($importSetupFeeDefault); ?>" placeholder="e.g. 499.95">
+                            <span class="help-block">Applied to all products unless you override it in the table below. Leave blank for no setup fee; set 0.00 for free setup.</span>
+                        </div>
+                    </div>
+                    <div class="col-md-6">
+                        <div class="alert alert-info" style="margin-top: 25px;">
+                            Use the per-product fields below to set custom setup fees or free setup on specific servers.
+                        </div>
+                    </div>
+                </div>
+
                 <!-- Currency & Display Section -->
                 <div class="row">
                     <div class="col-md-6">
@@ -4431,6 +4451,7 @@ class Controller{
                                                 <th style="width: 50px;">#</th>
                                                 <th>Product Name</th>
                                                 <th class="text-center" style="width: 140px;" title="When enabled, the sync updates stock for this product but leaves the WHMCS price untouched so you can set custom pricing.">Skip Price Sync</th>
+                                                <th class="text-center" style="width: 150px;" title="Leave blank to use the default setup fee or enter 0 for free setup.">Setup Fee</th>
                                                 <th class="text-center" style="width: 100px;">Stock</th>
                                             </tr>
                                         </thead>
@@ -4462,6 +4483,9 @@ class Controller{
                                                         <?php else: ?>
                                                             <span class="text-muted" title="Product not synced yet">&mdash;</span>
                                                         <?php endif; ?>
+                                                    </td>
+                                                    <td class="text-center">
+                                                        <input type="text" class="form-control input-sm text-right" name="setup_fee_override[<?php echo $productId; ?>]" value="<?php echo htmlspecialchars(isset($importSetupFeeOverrides[$productId]) ? $importSetupFeeOverrides[$productId] : ''); ?>" placeholder="Default">
                                                     </td>
                                                     <td class="text-center">
                                                         <span class="badge <?php echo $stockBadge; ?>"><?php echo $stockVal; ?></span>
